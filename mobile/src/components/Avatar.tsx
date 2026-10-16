@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { FontAwesome5, Ionicons } from '@expo/vector-icons';
+import { FontAwesome5 } from '@expo/vector-icons';
 
 interface AvatarProps {
   name: string;
@@ -8,8 +8,6 @@ interface AvatarProps {
   size?: number;
   isHost?: boolean;
   isDead?: boolean;
-  micMuted?: boolean;
-  deafened?: boolean;
 }
 
 export const Avatar: React.FC<AvatarProps> = ({
@@ -18,8 +16,6 @@ export const Avatar: React.FC<AvatarProps> = ({
   size = 48,
   isHost = false,
   isDead = false,
-  micMuted = false,
-  deafened = false,
 }) => {
   const initial = name ? name.trim().charAt(0).toUpperCase() : '?';
 
@@ -52,17 +48,6 @@ export const Avatar: React.FC<AvatarProps> = ({
           <FontAwesome5 name="crown" size={10} color="#fbbf24" />
         </View>
       )}
-
-      {/* Audio Mic Status Pill */}
-      <View style={styles.audioBadge}>
-        {deafened ? (
-          <Ionicons name="volume-mute" size={11} color="#f87171" />
-        ) : micMuted || isDead ? (
-          <Ionicons name="mic-off" size={11} color="#f87171" />
-        ) : (
-          <Ionicons name="mic" size={11} color="#4ade80" />
-        )}
-      </View>
     </View>
   );
 };
@@ -95,15 +80,5 @@ const styles = StyleSheet.create({
     padding: 2,
     borderWidth: 1,
     borderColor: '#fbbf24',
-  },
-  audioBadge: {
-    position: 'absolute',
-    bottom: -3,
-    right: -3,
-    backgroundColor: '#0f172a',
-    borderRadius: 8,
-    padding: 2,
-    borderWidth: 1,
-    borderColor: '#334155',
   },
 });

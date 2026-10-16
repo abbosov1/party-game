@@ -127,16 +127,6 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                 await room_manager.unregister_socket(code, player_id)
                 break
 
-            elif msg_type == "toggle_mic":
-                if player_id in room.players:
-                    room.players[player_id].mic_muted = not room.players[player_id].mic_muted
-                    await room_manager.broadcast_room_state(code)
-
-            elif msg_type == "toggle_deafen":
-                if player_id in room.players:
-                    room.players[player_id].deafened = not room.players[player_id].deafened
-                    await room_manager.broadcast_room_state(code)
-
             elif msg_type == "game_action" and room.current_game:
                 action = data.get("action")
                 payload = data.get("payload", {})

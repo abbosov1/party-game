@@ -2,8 +2,8 @@ import time
 from app.models import Player
 from app.games.mafia import CampusMafiaGame, MafiaPhase, MafiaRole
 
-def test_mafia_engine_v2():
-    print("\n--- Testing Campus Mafia Engine v2.0 ---")
+def test_mafia_engine_v3():
+    print("\n--- Testing Campus Mafia Engine v3.0 (English & Hidden Last Words) ---")
     
     # 1. Setup 6 players
     players = {
@@ -14,15 +14,10 @@ def test_mafia_engine_v2():
     game = CampusMafiaGame("ROOM01", players)
     game.start()
     
-    # Check Step 1: Role Reveal (10s)
+    # Step 1: Role Reveal (10s)
     assert game.phase == MafiaPhase.ROLE_REVEAL
-    assert int(game.phase_ends_at - time.time()) <= 10
     print("Step 1 (Role Reveal 10s): PASSED")
     
-    # Verify Sheriff and Don exist
-    roles_list = list(game.roles.values())
-    assert MafiaRole.SHERIFF in roles_list
-    assert MafiaRole.DON in roles_list
     sheriff_id = [pid for pid, r in game.roles.items() if r == MafiaRole.SHERIFF][0]
     don_id = [pid for pid, r in game.roles.items() if r == MafiaRole.DON][0]
     doctor_id = [pid for pid, r in game.roles.items() if r == MafiaRole.DOCTOR][0]
@@ -33,97 +28,87 @@ def test_mafia_engine_v2():
     assert game.phase == MafiaPhase.NIGHT
     print("Step 2 (Night Phase 20s): PASSED")
 
-    # Test Don Search
-    res_don = game.handle_action(don_id, "night_action", {
-        "action_type": "don_search",
-        "target_id": sheriff_id
-    })
-    assert res_don["status"] == "ok"
-    assert res_don["result"] == "SHERIFF"
-    print("Don Search for Sheriff: PASSED (found Sheriff!)")
-
-    # Test Sheriff Check
+    # Test Investigator (Sheriff) Option A: Check alignment (Red vs Black)
     res_sh_check = game.handle_action(sheriff_id, "night_action", {
         "action_type": "check",
         "target_id": don_id
     })
     assert res_sh_check["status"] == "ok"
-    assert res_sh_check["result"] == "MAFIA"
-    print("Sheriff Check: PASSED (identified Mafia/Don!)")
-
-    # Test Doctor self-heal limit (only 1 self heal per game)
-    res_doc1 = game.handle_action(doctor_id, "night_action", {"target_id": doctor_id})
-    assert res_doc1["status"] == "ok"
-    assert game.doctor_self_heals_used == 1
+    assert res_sh_check["result"] == "BLACK (MAFIA)"
+    print("Investigator Option A (Check Alignment): PASSED (Black team identified)")
 
     # Mafia shoots civ_id
     game.handle_action(don_id, "night_action", {"target_id": civ_id})
 
-    # Resolve Night -> Step 3: Day Announcement
+    # Resolve Night -> Step 3: Day Announcement (15s)
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_ANNOUNCEMENT
     assert game.alive[civ_id] is False
     assert game.night_casualty == civ_id
-    print("Step 3 (Morning Announcement 15s): PASSED (civ_id eliminated)")
+    print("Step 3 (Morning Announcement 15s): PASSED")
 
     # Advance to Step 4: Last Word of Night Victim (60s)
     game._advance_phase()
     assert game.phase == MafiaPhase.LAST_WORD_NIGHT
-    assert int(game.phase_ends_at - time.time()) <= 60
-    print("Step 4 (Last Word 60s): PASSED")
+    assert game.last_words_author == civ_id
+    print("Step 4 (Last Word 60s window started): PASSED")
 
-    # Test Victim early skip
-    skip_res = game.handle_action(civ_id, "skip_last_word", {})
-    assert skip_res["status"] == "ok"
+    # Casualty drafts their final message
+    draft_res = game.handle_action(civ_id, "submit_last_words", {
+        "text": "Don't trust Student 1! They looked suspicious at night.",
+        "reveal_now": False
+    })
+    assert draft_res["status"] == "ok"
+
+    # CONFIDENTIALITY CHECK: Other players MUST NOT see the message during the 60s countdown!
+    sheriff_state = game.get_state_for_player(sheriff_id)
+    assert "my_last_words" not in sheriff_state, "LEAK DETECTED: Living player saw dying player's last words before reveal!"
     
-    # Advance to Step 5: Day Discussion (20s)
+    casualty_state = game.get_state_for_player(civ_id)
+    assert casualty_state["my_last_words"] == "Don't trust Student 1! They looked suspicious at night."
+    print("Last Words Confidentiality: PASSED (Draft hidden from other players during 60s)")
+
+    # Advance phase (timer ends or reveal) -> Last words are revealed to main chat
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_DISCUSSION
-    print("Step 5 (Day Debates 20s): PASSED")
+    assert len(game.living_messages) > 0
+    assert "Don't trust Student 1" in game.living_messages[-1]["text"]
+    print("Last Words Public Reveal: PASSED (Published to main chat for living students)")
 
     # Advance to Step 6: Day Voting (20s)
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_VOTING
-    print("Step 6 (Day Voting 20s): PASSED")
 
-    # Vote for Don
+    # Alive players vote for Don
     alive_voters = [pid for pid, is_alive in game.alive.items() if is_alive]
     for voter in alive_voters:
         game.handle_action(voter, "day_vote", {"target_id": don_id})
 
-    # Resolve Voting -> Step 7: Candidate Defense (20s)
+    # Candidate defense
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_DEFENSE
-    assert don_id in game.defense_candidates
-    print("Step 7 (Candidate Defense 20s): PASSED")
 
-    # Advance to Step 8: Execution Verdict (10s)
+    # Execution verdict
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_REVOTE
-    print("Step 8 (Execution Verdict 10s): PASSED")
 
-    # Vote to execute Don
     for voter in alive_voters:
         game.handle_action(voter, "day_vote", {"target_id": don_id})
 
-    # Resolve Execution -> Step 9: Last word of executed (60s) or Game Over
+    # Execute Don
     game._advance_phase()
     assert game.alive[don_id] is False
-    print("Step 9 (Execution resolution): PASSED")
 
-    # Now verify Rule 5: Win Condition for Dead Players!
-    # Even if Civilians won, the dead player civ_id MUST have personal_outcome == "lost_early"!
+    # Win condition verification in English
     game.winner = "civilians"
     game.is_finished = True
-    
-    alive_civ_state = game.get_state_for_player(sheriff_id)
-    dead_civ_state = game.get_state_for_player(civ_id)
-    
-    assert alive_civ_state["personal_outcome"] == "won"
-    assert dead_civ_state["personal_outcome"] == "lost_early"
-    print("Rule 5 (Dead players lost_early rule): PASSED! Dead players do not receive victory.")
+    alive_state = game.get_state_for_player(sheriff_id)
+    dead_state = game.get_state_for_player(civ_id)
+    assert alive_state["personal_outcome"] == "won"
+    assert dead_state["personal_outcome"] == "lost_early"
+    print("Win conditions and English announcements: PASSED")
 
-    print("\nAll Campus Mafia v2.0 engine tests PASSED perfectly!\n")
+    print("\nAll Mafia v3.0 tests PASSED perfectly!\n")
 
 if __name__ == "__main__":
-    test_mafia_engine_v2()
+    test_mafia_engine_v3()

@@ -203,11 +203,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               disabled={testingConnection}
             >
               <Text style={styles.testConnBtnText}>
-                {testingConnection ? 'Проверка связи...' : 'ПРОВЕРИТЬ СВЯЗЬ С СЕРВЕРОМ'}
+                {testingConnection ? 'Checking connection...' : 'TEST SERVER CONNECTION'}
               </Text>
             </TouchableOpacity>
             <Text style={styles.settingsHint}>
-              Текущий адрес: http://{serverHost}:{serverPort} (определяется автоматически)
+              Server Address: http://{serverHost}:{serverPort} (auto-detected)
             </Text>
           </View>
         )}

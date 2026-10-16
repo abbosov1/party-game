@@ -9,8 +9,6 @@ export interface Player {
   is_connected?: boolean;
   is_alive?: boolean;
   role?: string;
-  mic_muted?: boolean;
-  deafened?: boolean;
 }
 
 export type MafiaPhase =
@@ -33,6 +31,7 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   is_ghost: boolean;
+  is_last_words?: boolean;
 }
 
 export interface MafiaGameState {
@@ -49,8 +48,11 @@ export interface MafiaGameState {
   night_casualty?: string | null;
   day_casualty?: string | null;
   current_defense_player_id?: string | null;
+  is_last_words_author?: boolean;
+  my_last_words?: string | null;
+  last_words_author_name?: string | null;
   mafia_votes?: Record<string, string>;
-  sheriff_results?: Record<string, 'MAFIA' | 'INNOCENT'>;
+  sheriff_results?: Record<string, string>;
   don_results?: Record<string, 'SHERIFF' | 'NOT_SHERIFF'>;
   doctor_self_heals_used?: number;
   last_doctor_target?: string | null;

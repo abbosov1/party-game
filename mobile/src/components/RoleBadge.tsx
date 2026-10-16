@@ -18,77 +18,77 @@ export const RoleBadge: React.FC<RoleBadgeProps> = ({
     switch (r.toLowerCase()) {
       case 'don':
         return {
-          title: 'ДОН МАФИИ (DON)',
-          team: 'ЧЕРНЫЕ / MAFIA',
+          title: 'MAFIA DON',
+          team: 'BLACK TEAM (MAFIA)',
           color: '#dc2626',
           bgColor: 'rgba(220, 38, 38, 0.2)',
           icon: <FontAwesome5 name="crown" size={size === 'large' ? 32 : 14} color="#dc2626" />,
-          desc: 'Главарь черных! Назначает жертв и просыпается ночью отдельно, чтобы выследить Шерифа.',
+          desc: 'Boss of the Mafia. Directs the night attacks and searches for the Investigator each night.',
         };
       case 'mafia':
         return {
-          title: 'МАФИЯ (MAFIA)',
-          team: 'ЧЕРНЫЕ / MAFIA',
+          title: 'MAFIA OPERATIVE',
+          team: 'BLACK TEAM (MAFIA)',
           color: '#ef4444',
           bgColor: 'rgba(239, 68, 68, 0.15)',
           icon: <FontAwesome5 name="user-secret" size={size === 'large' ? 32 : 14} color="#ef4444" />,
-          desc: 'Стреляет ночью вместе с сообщниками. Днем притворяется честным студентом.',
+          desc: 'Votes with fellow Mafia at night to eliminate students. Poses as an honest student during day debates.',
         };
       case 'sheriff':
       case 'detective':
         return {
-          title: 'ШЕРИФ / КОМИССАР',
-          team: 'КРАСНЫЕ / CIVILIANS',
+          title: 'INVESTIGATOR (KOMISSAR)',
+          team: 'RED TEAM (CIVILIANS)',
           color: '#3b82f6',
           bgColor: 'rgba(59, 130, 246, 0.15)',
           icon: <FontAwesome5 name="shield-alt" size={size === 'large' ? 30 : 14} color="#3b82f6" />,
-          desc: 'Лидер мирных! Каждую ночь может проверить статус игрока («Проверить») или произвести точный выстрел («Застрелить»).',
+          desc: 'Leader of the peaceful students. Can investigate a suspect each night to check alignment (Red vs Black) or take a lethal shot.',
         };
       case 'doctor':
         return {
-          title: 'ДОКТОР (DOCTOR)',
-          team: 'КРАСНЫЕ / CIVILIANS',
+          title: 'STUDENT DOCTOR',
+          team: 'RED TEAM (CIVILIANS)',
           color: '#10b981',
           bgColor: 'rgba(16, 185, 129, 0.15)',
           icon: <FontAwesome5 name="user-md" size={size === 'large' ? 32 : 14} color="#10b981" />,
-          desc: 'Спасает одного студента каждую ночь. Себя можно лечить только 1 раз за игру. Нельзя лечить подряд.',
+          desc: 'Heals one student each night. Can only heal yourself once per game. Cannot heal the same student two nights in a row.',
         };
       case 'jester':
         return {
-          title: 'ШУТ / КАМИКАДЗЕ',
-          team: 'ОДИНОЧКА / NEUTRAL',
+          title: 'THE JESTER',
+          team: 'NEUTRAL (SOLO)',
           color: '#f59e0b',
           bgColor: 'rgba(245, 158, 11, 0.15)',
           icon: <MaterialCommunityIcons name="drama-masks" size={size === 'large' ? 34 : 16} color="#f59e0b" />,
-          desc: 'Ваша цель — вести себя максимально подозрительно и заставить город казнить вас! Если вас повесят — ВЫ ПОБЕЖДАЕТЕ ОДИН!',
+          desc: 'Your objective is to act suspicious and get voted out by the students during the day trial. If you are expelled, YOU WIN ALONE!',
         };
       default:
         return {
-          title: 'МИРНЫЙ ЖИТЕЛЬ',
-          team: 'КРАСНЫЕ / CIVILIANS',
+          title: 'PEACEFUL STUDENT',
+          team: 'RED TEAM (CIVILIANS)',
           color: '#8b5cf6',
           bgColor: 'rgba(139, 92, 246, 0.15)',
           icon: <FontAwesome5 name="user-graduate" size={size === 'large' ? 30 : 14} color="#8b5cf6" />,
-          desc: 'Ночью спит. Главное оружие — анализ речей, логика и голосование на дневном суде.',
+          desc: 'Sleeps at night. Your primary weapons are logic, speech analysis, and voting during the daytime court.',
         };
     }
   };
 
   const config = getRoleConfig(role);
 
-  // Persistent header banner visible during the entire game
+  // Persistent header banner visible throughout the entire game
   if (size === 'banner') {
     return (
       <View style={[styles.banner, { borderColor: config.color, backgroundColor: config.bgColor }]}>
         <View style={styles.bannerLeft}>
           {config.icon}
           <View style={{ marginLeft: 8 }}>
-            <Text style={styles.bannerSubtitle}>ВАША РОЛЬ:</Text>
+            <Text style={styles.bannerSubtitle}>YOUR ROLE:</Text>
             <Text style={[styles.bannerTitle, { color: config.color }]}>{config.title}</Text>
           </View>
         </View>
         <View style={[styles.teamPill, { backgroundColor: config.color }]}>
-          <Text style={styles.teamText}>{config.team.split('/')[0].trim()}</Text>
+          <Text style={styles.teamText}>{config.team.split(' ')[0]}</Text>
         </View>
       </View>
     );
