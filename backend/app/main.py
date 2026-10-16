@@ -133,6 +133,17 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                 res = room.current_game.handle_action(player_id, action, payload)
                 await room_manager.broadcast_room_state(code)
 
+            elif msg_type == "voice_message":
+                audio_base64 = data.get("audio_base64")
+                duration_ms = data.get("duration_ms", 0)
+                if audio_base64:
+                    await room_manager.broadcast_voice(
+                        room_code=code,
+                        sender_id=player_id,
+                        audio_base64=audio_base64,
+                        duration_ms=duration_ms,
+                    )
+
             elif msg_type == "reset_game" and room.host_id == player_id:
                 room.reset_to_lobby()
                 await room_manager.broadcast_room_state(code)

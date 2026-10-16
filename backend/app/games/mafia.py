@@ -60,6 +60,8 @@ class CampusMafiaGame(BaseGame):
         
         # Casualties & announcements
         self.night_casualty: Optional[str] = None
+        self.night_casualties: List[str] = []
+        self.current_night_casualty_index: int = 0
         self.day_casualty: Optional[str] = None
         self.last_announcement: str = ""
         
@@ -202,10 +204,12 @@ class CampusMafiaGame(BaseGame):
             self._resolve_night()
 
         elif self.phase == MafiaPhase.DAY_ANNOUNCEMENT:
-            if self.night_casualty and self.night_casualty in self.players:
-                # Step 4: Last Word of Night Victim (60s)
+            if self.night_casualties:
+                # Step 4: Last Word of Night Victims (60s each)
                 self.phase = MafiaPhase.LAST_WORD_NIGHT
                 self.phase_ends_at = time.time() + 60.0
+                self.current_night_casualty_index = 0
+                self.night_casualty = self.night_casualties[0]
                 self.last_words_author = self.night_casualty
                 self.last_words_text = None
                 self.last_words_revealed = False
@@ -214,7 +218,18 @@ class CampusMafiaGame(BaseGame):
 
         elif self.phase == MafiaPhase.LAST_WORD_NIGHT:
             self._reveal_last_words()
-            self._start_day_discussion()
+            # If there is another casualty from the night (e.g. Sheriff shot too), give them 60s
+            if self.current_night_casualty_index + 1 < len(self.night_casualties):
+                self.current_night_casualty_index += 1
+                next_victim = self.night_casualties[self.current_night_casualty_index]
+                self.phase = MafiaPhase.LAST_WORD_NIGHT
+                self.phase_ends_at = time.time() + 60.0
+                self.night_casualty = next_victim
+                self.last_words_author = next_victim
+                self.last_words_text = None
+                self.last_words_revealed = False
+            else:
+                self._start_day_discussion()
 
         elif self.phase == MafiaPhase.DAY_DISCUSSION:
             # Step 6: Day Voting (20s)
@@ -304,10 +319,14 @@ class CampusMafiaGame(BaseGame):
         if casualties:
             for victim in casualties:
                 self.alive[victim] = False
-            victim_names = ", ".join(self.players[vid].nickname for vid in casualties if vid in self.players)
+            self.night_casualties = list(casualties)
+            self.current_night_casualty_index = 0
+            self.night_casualty = self.night_casualties[0]
+            victim_names = ", ".join(self.players[vid].nickname for vid in self.night_casualties if vid in self.players)
             self.last_announcement = f"Tragedy on campus! Eliminated last night: {victim_names}."
-            self.night_casualty = next(iter(casualties))
         else:
+            self.night_casualties = []
+            self.current_night_casualty_index = 0
             self.night_casualty = None
             if mafia_target and mafia_target == effective_doctor_shield:
                 self.last_announcement = "The night was perilous, but the Doctor successfully shielded a student from the attack!"
@@ -479,18 +498,35 @@ class CampusMafiaGame(BaseGame):
 
             # 3. SHERIFF / INVESTIGATOR (Option A: Check alignment, Option B: Kill)
             elif role == MafiaRole.SHERIFF:
+                if self.sheriff_action is not None:
+                    return {"status": "error", "message": "Investigator has already taken their action tonight!"}
+
+                if not target_id or target_id == player_id or not self.alive.get(target_id):
+                    return {"status": "error", "message": "Invalid target student!"}
+
+                target_name = self.players[target_id].nickname if target_id in self.players else "Target"
+
                 if action_type == "kill":
-                    self.sheriff_action = {"type": "kill", "target_id": target_id}
-                    return {"status": "ok", "action": "sheriff_shot", "target_id": target_id}
+                    self.sheriff_action = {
+                        "type": "kill",
+                        "target_id": target_id,
+                        "target_name": target_name,
+                    }
+                    return {"status": "ok", "action": "sheriff_shot", "target_id": target_id, "target_name": target_name}
                 else:
                     # Option A: Investigate alignment (Red vs Black)
-                    self.sheriff_action = {"type": "check", "target_id": target_id}
                     target_role = self.roles.get(target_id)
                     alignment = "BLACK (MAFIA)" if target_role in (MafiaRole.MAFIA, MafiaRole.DON) else "RED (PEACEFUL / INNOCENT)"
                     if player_id not in self.sheriff_results:
                         self.sheriff_results[player_id] = {}
                     self.sheriff_results[player_id][target_id] = alignment
-                    return {"status": "ok", "action": "investigated", "result": alignment, "target_id": target_id}
+                    self.sheriff_action = {
+                        "type": "check",
+                        "target_id": target_id,
+                        "target_name": target_name,
+                        "result": alignment,
+                    }
+                    return {"status": "ok", "action": "investigated", "result": alignment, "target_id": target_id, "target_name": target_name}
 
         elif action == "day_vote":
             if self.phase not in (MafiaPhase.DAY_VOTING, MafiaPhase.DAY_REVOTE) or not self.alive.get(player_id):
@@ -602,6 +638,7 @@ class CampusMafiaGame(BaseGame):
 
         if my_role == MafiaRole.SHERIFF:
             state["sheriff_results"] = self.sheriff_results.get(player_id, {})
+            state["sheriff_action"] = self.sheriff_action
 
         if my_role == MafiaRole.DOCTOR:
             state["doctor_self_heals_used"] = self.doctor_self_heals_used

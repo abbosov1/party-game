@@ -8,6 +8,7 @@ interface AvatarProps {
   size?: number;
   isHost?: boolean;
   isDead?: boolean;
+  isSpeaking?: boolean;
 }
 
 export const Avatar: React.FC<AvatarProps> = ({
@@ -16,6 +17,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   size = 48,
   isHost = false,
   isDead = false,
+  isSpeaking = false,
 }) => {
   const initial = name ? name.trim().charAt(0).toUpperCase() : '?';
 
@@ -30,8 +32,8 @@ export const Avatar: React.FC<AvatarProps> = ({
             height: size,
             borderRadius: size / 2,
             opacity: isDead ? 0.6 : 1,
-            borderWidth: isDead ? 2 : 0,
-            borderColor: '#ef4444',
+            borderWidth: isSpeaking ? 3 : isDead ? 2 : 0,
+            borderColor: isSpeaking ? '#10b981' : isDead ? '#ef4444' : 'transparent',
           },
         ]}
       >
@@ -41,6 +43,13 @@ export const Avatar: React.FC<AvatarProps> = ({
           <Text style={[styles.letter, { fontSize: size * 0.45 }]}>{initial}</Text>
         )}
       </View>
+
+      {/* Speaking Indicator Badge */}
+      {isSpeaking && (
+        <View style={styles.speakingBadge}>
+          <FontAwesome5 name="volume-up" size={9} color="#ffffff" />
+        </View>
+      )}
 
       {/* Host Crown */}
       {isHost && (
@@ -80,5 +89,15 @@ const styles = StyleSheet.create({
     padding: 2,
     borderWidth: 1,
     borderColor: '#fbbf24',
+  },
+  speakingBadge: {
+    position: 'absolute',
+    bottom: -4,
+    right: -4,
+    backgroundColor: '#10b981',
+    borderRadius: 10,
+    padding: 3,
+    borderWidth: 1.5,
+    borderColor: '#0f172a',
   },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,9 @@ import {
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { LobbyState, Player } from '../types';
 import { Avatar } from '../components/Avatar';
+import { VoiceChatBar } from '../components/VoiceChatBar';
 import { wsService } from '../services/websocket';
+import { voiceService, VoiceState } from '../services/voice';
 
 interface LobbyScreenProps {
   lobbyState: LobbyState | null;
@@ -28,6 +30,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   serverPort,
   onLeaveRoom,
 }) => {
+  const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
+
+  useEffect(() => {
+    return voiceService.subscribe(setVoiceState);
+  }, []);
+
   if (!lobbyState) {
     return (
       <View style={styles.loadingContainer}>
@@ -134,6 +142,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     color={p.avatar_color}
                     size={46}
                     isHost={p.is_host}
+                    isSpeaking={voiceState.activeSpeaker?.id === p.id}
                   />
                   <Text style={styles.playerName} numberOfLines={1}>
                     {p.nickname} {isMe && '(You)'}
@@ -145,6 +154,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </View>
         </View>
       </ScrollView>
+
+      {/* Real-time Voice Chat Bar */}
+      <View style={{ paddingHorizontal: 16 }}>
+        <VoiceChatBar channelLabel="LOBBY VOICE CHAT" />
+      </View>
 
       {/* Start Game / Waiting Bar */}
       <View style={styles.bottomArea}>

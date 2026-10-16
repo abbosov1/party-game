@@ -144,6 +144,50 @@ class RoomManager:
         for pid in dead_sockets:
             await self.unregister_socket(room_code, pid)
 
+    async def broadcast_voice(self, room_code: str, sender_id: str, audio_base64: str, duration_ms: int):
+        room = self.get_room(room_code)
+        if not room:
+            return
+
+        sender_player = room.players.get(sender_id)
+        if not sender_player:
+            return
+
+        sender_name = sender_player.nickname
+        is_ghost = False
+
+        if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+            is_ghost = not room.current_game.alive.get(sender_id, False)
+
+        payload = {
+            "type": "voice_broadcast",
+            "sender_id": sender_id,
+            "sender_name": sender_name,
+            "audio_base64": audio_base64,
+            "duration_ms": duration_ms,
+            "is_ghost": is_ghost,
+            "timestamp": time.time(),
+        }
+
+        dead_sockets = []
+        for pid, ws in list(room.sockets.items()):
+            if pid == sender_id:
+                continue
+
+            if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+                receiver_alive = room.current_game.alive.get(pid, False)
+                # Dead players (ghosts) can only be heard by other dead players
+                if is_ghost and receiver_alive:
+                    continue
+
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead_sockets.append(pid)
+
+        for pid in dead_sockets:
+            await self.unregister_socket(room_code, pid)
+
     async def tick_games(self):
         for code, room in list(self.rooms.items()):
             if room.status == RoomStatus.PLAYING and room.current_game:

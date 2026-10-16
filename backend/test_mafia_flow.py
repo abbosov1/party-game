@@ -37,6 +37,15 @@ def test_mafia_engine_v3():
     assert res_sh_check["result"] == "BLACK (MAFIA)"
     print("Investigator Option A (Check Alignment): PASSED (Black team identified)")
 
+    # Assert Sheriff cannot take a second action!
+    res_sh_second = game.handle_action(sheriff_id, "night_action", {
+        "action_type": "kill",
+        "target_id": civ_id
+    })
+    assert res_sh_second["status"] == "error"
+    assert "already taken their action" in res_sh_second["message"]
+    print("Investigator Action Lock (Single Action Enforced): PASSED")
+
     # Mafia shoots civ_id
     game.handle_action(don_id, "night_action", {"target_id": civ_id})
 
@@ -110,5 +119,35 @@ def test_mafia_engine_v3():
 
     print("\nAll Mafia v3.0 tests PASSED perfectly!\n")
 
+def test_sheriff_lethal_shot():
+    print("--- Testing Sheriff Lethal Shot Execution ---")
+    players = {f"p{i}": Player(id=f"p{i}", nickname=f"Student_{i}") for i in range(1, 6)}
+    game = CampusMafiaGame("ROOM02", players)
+    game.start()
+
+    sheriff_id = [pid for pid, r in game.roles.items() if r == MafiaRole.SHERIFF][0]
+    # Pick any other player to shoot
+    target_id = [pid for pid in game.players if pid != sheriff_id][0]
+
+    game._advance_phase() # To night
+    assert game.phase == MafiaPhase.NIGHT
+
+    res = game.handle_action(sheriff_id, "night_action", {
+        "action_type": "kill",
+        "target_id": target_id
+    })
+    assert res["status"] == "ok"
+    assert res["action"] == "sheriff_shot"
+    assert game.sheriff_action["type"] == "kill"
+    assert game.sheriff_action["target_id"] == target_id
+
+    # Resolve night
+    game._advance_phase()
+    assert game.phase == MafiaPhase.DAY_ANNOUNCEMENT
+    assert game.alive[target_id] is False, "Sheriff shot did not eliminate target!"
+    assert target_id in game.night_casualties
+    print("Sheriff Lethal Shot Eliminated Suspect: PASSED")
+
 if __name__ == "__main__":
     test_mafia_engine_v3()
+    test_sheriff_lethal_shot()

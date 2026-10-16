@@ -14,7 +14,9 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import { MafiaGameState, Player, MafiaRole } from '../types';
 import { Avatar } from '../components/Avatar';
 import { RoleBadge } from '../components/RoleBadge';
+import { VoiceChatBar } from '../components/VoiceChatBar';
 import { wsService } from '../services/websocket';
+import { voiceService, VoiceState } from '../services/voice';
 
 interface MafiaGameScreenProps {
   gameState: MafiaGameState;
@@ -33,6 +35,11 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
   const [lastWordsDraft, setLastWordsDraft] = useState('');
   const [showChatModal, setShowChatModal] = useState(false);
   const [lastPhase, setLastPhase] = useState<string>('');
+  const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
+
+  useEffect(() => {
+    return voiceService.subscribe(setVoiceState);
+  }, []);
 
   // Haptic feedback on phase transitions
   useEffect(() => {
@@ -293,7 +300,12 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                             sendAction('night_action', { action_type: 'kill', target_id: target.id });
                           }}
                         >
-                          <Avatar name={target.nickname} color={target.avatar_color} size={40} />
+                          <Avatar
+                            name={target.nickname}
+                            color={target.avatar_color}
+                            size={40}
+                            isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                          />
                           <Text style={styles.targetName}>{target.nickname}</Text>
                           {isSelected && <Text style={styles.selectedTag}>TARGET LOCKED</Text>}
                         </TouchableOpacity>
@@ -345,109 +357,165 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               </View>
             )}
 
-            {/* 2. INVESTIGATOR (SHERIFF) 2-STEP WORKFLOW (Requirement 2) */}
+            {/* 2. INVESTIGATOR (SHERIFF) 2-STEP WORKFLOW */}
             {isAlive && gameState.my_role === 'sheriff' && (
               <View style={styles.actionCard}>
-                <Text style={styles.actionPrompt}>INVESTIGATOR ACTION (STEP 1: SELECT SUSPECT):</Text>
-                <Text style={styles.docRules}>
-                  Tap a suspect to open your action options: Investigate Alignment or Execute.
-                </Text>
-
-                <View style={styles.targetGrid}>
-                  {alivePlayers
-                    .filter((p) => p.id !== myPlayerId)
-                    .map((target) => {
-                      const isSelected = investigatorSelectedTarget?.id === target.id;
-                      const checkResult = gameState.sheriff_results?.[target.id];
-
-                      return (
-                        <TouchableOpacity
-                          key={target.id}
-                          style={[styles.targetBtn, isSelected && styles.targetBtnSheriff]}
-                          onPress={() => setInvestigatorSelectedTarget(target)}
+                {gameState.sheriff_action ? (
+                  /* LOCKED STATE: Action already submitted for tonight */
+                  <View style={styles.investigatorLockedBox}>
+                    <Ionicons name="lock-closed" size={24} color="#10b981" />
+                    <Text style={styles.investigatorLockedTitle}>NIGHT ACTION LOCKED</Text>
+                    {gameState.sheriff_action.type === 'kill' ? (
+                      <View style={{ alignItems: 'center', marginTop: 6 }}>
+                        <Text style={styles.lockedTargetText}>
+                          🎯 Target Marked for Lethal Strike:{' '}
+                          <Text style={{ fontWeight: '800', color: '#ef4444' }}>
+                            {gameState.sheriff_action.target_name || 'Suspect'}
+                          </Text>
+                        </Text>
+                        <Text style={styles.lockedDetailDesc}>
+                          Your lethal shot is locked in! This student will be eliminated at dawn, exactly like a Mafia hit.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ alignItems: 'center', marginTop: 6 }}>
+                        <Text style={styles.lockedTargetText}>
+                          🔍 Investigated Suspect:{' '}
+                          <Text style={{ fontWeight: '800', color: '#38bdf8' }}>
+                            {gameState.sheriff_action.target_name || 'Suspect'}
+                          </Text>
+                        </Text>
+                        <Text
+                          style={[
+                            styles.lockedResultBadge,
+                            {
+                              backgroundColor: gameState.sheriff_action.result?.includes('BLACK')
+                                ? '#450a0a'
+                                : '#064e3b',
+                              color: gameState.sheriff_action.result?.includes('BLACK')
+                                ? '#ef4444'
+                                : '#10b981',
+                            },
+                          ]}
                         >
-                          <Avatar name={target.nickname} color={target.avatar_color} size={38} />
-                          <Text style={styles.targetName}>{target.nickname}</Text>
-
-                          {checkResult ? (
-                            <Text
-                              style={[
-                                styles.investigationResult,
-                                { color: checkResult.includes('BLACK') ? '#ef4444' : '#10b981' },
-                              ]}
-                            >
-                              {checkResult}
-                            </Text>
-                          ) : isSelected ? (
-                            <Text style={styles.selectedTag}>SELECTED</Text>
-                          ) : null}
-                        </TouchableOpacity>
-                      );
-                    })}
-                </View>
-
-                {/* 2-STEP ACTION CARD: Appears only AFTER selecting a player */}
-                {investigatorSelectedTarget && (
-                  <View style={styles.investigatorActionBox}>
-                    <Text style={styles.actionPrompt}>
-                      SUSPECT: {investigatorSelectedTarget.nickname}
+                          Alignment: {gameState.sheriff_action.result}
+                        </Text>
+                      </View>
+                    )}
+                    <Text style={styles.lockedFooterHint}>
+                      Your choice is locked. You cannot select or act on anyone else tonight.
                     </Text>
-                    <Text style={styles.subtext}>CHOOSE ONE ACTION FOR THIS NIGHT:</Text>
+                  </View>
+                ) : (
+                  /* ACTIVE SELECTION: Choose only 1 student */
+                  <>
+                    <Text style={styles.actionPrompt}>INVESTIGATOR ACTION (SELECT 1 SUSPECT):</Text>
+                    <Text style={styles.docRules}>
+                      Select only one student to either investigate their alignment or fire your lethal shot.
+                    </Text>
 
-                    <View style={styles.investigatorChoiceRow}>
-                      {/* Option A: Investigate Alignment */}
-                      <TouchableOpacity
-                        style={styles.optionABtn}
-                        onPress={() => {
-                          sendAction('night_action', {
-                            action_type: 'check',
-                            target_id: investigatorSelectedTarget.id,
-                          });
-                          setInvestigatorSelectedTarget(null);
-                        }}
-                      >
-                        <Ionicons name="search" size={16} color="#ffffff" />
-                        <Text style={styles.optionBtnTitle}>OPTION A: INVESTIGATE</Text>
-                        <Text style={styles.optionBtnDesc}>Check Red (Civilian) or Black (Mafia)</Text>
-                      </TouchableOpacity>
+                    <View style={styles.targetGrid}>
+                      {alivePlayers
+                        .filter((p) => p.id !== myPlayerId)
+                        .map((target) => {
+                          const isSelected = investigatorSelectedTarget?.id === target.id;
+                          const checkResult = gameState.sheriff_results?.[target.id];
 
-                      {/* Option B: Execute Suspect */}
-                      <TouchableOpacity
-                        style={styles.optionBBtn}
-                        onPress={() => {
-                          Alert.alert(
-                            "Investigator's Shot",
-                            `Are you certain you want to shoot ${investigatorSelectedTarget.nickname}? If you hit a peaceful student, an innocent will die!`,
-                            [
-                              { text: 'Cancel', style: 'cancel' },
-                              {
-                                text: 'SHOOT SUSPECT',
-                                style: 'destructive',
-                                onPress: () => {
-                                  sendAction('night_action', {
-                                    action_type: 'kill',
-                                    target_id: investigatorSelectedTarget.id,
-                                  });
-                                  setInvestigatorSelectedTarget(null);
-                                },
-                              },
-                            ]
+                          return (
+                            <TouchableOpacity
+                              key={target.id}
+                              style={[styles.targetBtn, isSelected && styles.targetBtnSheriff]}
+                              onPress={() => setInvestigatorSelectedTarget(target)}
+                            >
+                              <Avatar
+                                name={target.nickname}
+                                color={target.avatar_color}
+                                size={38}
+                                isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                              />
+                              <Text style={styles.targetName}>{target.nickname}</Text>
+
+                              {checkResult ? (
+                                <Text
+                                  style={[
+                                    styles.investigationResult,
+                                    { color: checkResult.includes('BLACK') ? '#ef4444' : '#10b981' },
+                                  ]}
+                                >
+                                  {checkResult}
+                                </Text>
+                              ) : isSelected ? (
+                                <Text style={styles.selectedTag}>SELECTED</Text>
+                              ) : null}
+                            </TouchableOpacity>
                           );
-                        }}
-                      >
-                        <FontAwesome5 name="crosshairs" size={15} color="#ffffff" />
-                        <Text style={styles.optionBtnTitle}>OPTION B: EXECUTE</Text>
-                        <Text style={styles.optionBtnDesc}>Sheriff lethal night shot</Text>
-                      </TouchableOpacity>
+                        })}
                     </View>
 
-                    <TouchableOpacity
-                      style={styles.cancelSelectionBtn}
-                      onPress={() => setInvestigatorSelectedTarget(null)}
-                    >
-                      <Text style={styles.cancelSelectionText}>Cancel / Choose Another Student</Text>
-                    </TouchableOpacity>
-                  </View>
+                    {/* 2-STEP ACTION CARD: Appears only AFTER selecting a player */}
+                    {investigatorSelectedTarget && (
+                      <View style={styles.investigatorActionBox}>
+                        <Text style={styles.actionPrompt}>
+                          SUSPECT: {investigatorSelectedTarget.nickname}
+                        </Text>
+                        <Text style={styles.subtext}>CHOOSE ONLY ONE ACTION FOR TONIGHT:</Text>
+
+                        <View style={styles.investigatorChoiceRow}>
+                          {/* Option A: Investigate Alignment */}
+                          <TouchableOpacity
+                            style={styles.optionABtn}
+                            onPress={() => {
+                              sendAction('night_action', {
+                                action_type: 'check',
+                                target_id: investigatorSelectedTarget.id,
+                              });
+                              setInvestigatorSelectedTarget(null);
+                            }}
+                          >
+                            <Ionicons name="search" size={16} color="#ffffff" />
+                            <Text style={styles.optionBtnTitle}>OPTION A: INVESTIGATE</Text>
+                            <Text style={styles.optionBtnDesc}>Check Red (Civilian) or Black (Mafia)</Text>
+                          </TouchableOpacity>
+
+                          {/* Option B: Execute Suspect */}
+                          <TouchableOpacity
+                            style={styles.optionBBtn}
+                            onPress={() => {
+                              Alert.alert(
+                                "Investigator's Lethal Shot",
+                                `Are you certain you want to shoot ${investigatorSelectedTarget.nickname}? This student will be eliminated at dawn, exactly like a Mafia hit!`,
+                                [
+                                  { text: 'Cancel', style: 'cancel' },
+                                  {
+                                    text: 'SHOOT & ELIMINATE',
+                                    style: 'destructive',
+                                    onPress: () => {
+                                      sendAction('night_action', {
+                                        action_type: 'kill',
+                                        target_id: investigatorSelectedTarget.id,
+                                      });
+                                      setInvestigatorSelectedTarget(null);
+                                    },
+                                  },
+                                ]
+                              );
+                            }}
+                          >
+                            <FontAwesome5 name="crosshairs" size={15} color="#ffffff" />
+                            <Text style={styles.optionBtnTitle}>OPTION B: SHOOT</Text>
+                            <Text style={styles.optionBtnDesc}>Eliminate suspect at dawn</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <TouchableOpacity
+                          style={styles.cancelSelectionBtn}
+                          onPress={() => setInvestigatorSelectedTarget(null)}
+                        >
+                          <Text style={styles.cancelSelectionText}>Cancel / Choose Another Student</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </>
                 )}
               </View>
             )}
@@ -480,7 +548,12 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                           sendAction('night_action', { action_type: 'heal', target_id: target.id });
                         }}
                       >
-                        <Avatar name={target.nickname} color={target.avatar_color} size={40} />
+                        <Avatar
+                          name={target.nickname}
+                          color={target.avatar_color}
+                          size={40}
+                          isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                        />
                         <Text style={styles.targetName}>
                           {target.nickname} {isSelf && '(You)'}
                         </Text>
@@ -592,7 +665,12 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
             <View style={styles.targetGrid}>
               {alivePlayers.map((player) => (
                 <View key={player.id} style={styles.playerCardStatic}>
-                  <Avatar name={player.nickname} color={player.avatar_color} size={44} />
+                  <Avatar
+                    name={player.nickname}
+                    color={player.avatar_color}
+                    size={44}
+                    isSpeaking={voiceState.activeSpeaker?.id === player.id}
+                  />
                   <Text style={styles.targetName}>{player.nickname}</Text>
                 </View>
               ))}
@@ -625,7 +703,12 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                         sendAction('day_vote', { target_id: target.id });
                       }}
                     >
-                      <Avatar name={target.nickname} color={target.avatar_color} size={42} />
+                      <Avatar
+                        name={target.nickname}
+                        color={target.avatar_color}
+                        size={42}
+                        isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                      />
                       <Text style={styles.targetName}>{target.nickname}</Text>
                       {votesCount > 0 && (
                         <View style={styles.voteBadge}>
@@ -667,9 +750,26 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
             <FontAwesome5 name="shield-alt" size={44} color="#eab308" style={{ marginBottom: 12 }} />
             <Text style={styles.headlineLabel}>CANDIDATE DEFENSE (20 SECONDS)</Text>
             {gameState.current_defense_player_id && (
-              <Text style={styles.defenseCandidateText}>
-                Accused: {gameState.players.find((p) => p.id === gameState.current_defense_player_id)?.nickname}
-              </Text>
+              <View style={{ alignItems: 'center', marginVertical: 10 }}>
+                {(() => {
+                  const defCandidate = gameState.players.find(
+                    (p) => p.id === gameState.current_defense_player_id
+                  );
+                  return (
+                    <>
+                      <Avatar
+                        name={defCandidate?.nickname || '?'}
+                        color={defCandidate?.avatar_color || '#fbbf24'}
+                        size={60}
+                        isSpeaking={voiceState.activeSpeaker?.id === defCandidate?.id}
+                      />
+                      <Text style={styles.defenseCandidateText}>
+                        Accused Student: {defCandidate?.nickname}
+                      </Text>
+                    </>
+                  );
+                })()}
+              </View>
             )}
             <Text style={styles.sleepingDesc}>
               The nominated student delivers their defense to persuade the campus of their innocence.
@@ -773,6 +873,13 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           </View>
         )}
       </ScrollView>
+
+      {/* Real-time Voice Chat Bar */}
+      <View style={styles.voiceBarWrapper}>
+        <VoiceChatBar
+          channelLabel={isAlive ? 'CAMPUS LIVE VOICE' : 'GRAVEYARD GHOST VOICE'}
+        />
+      </View>
 
       {/* ================= CHAT MODAL (MAIN vs GRAVEYARD) ================= */}
       <Modal visible={showChatModal} animationType="slide" transparent={false}>
@@ -1500,5 +1607,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  voiceBarWrapper: {
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+    backgroundColor: '#090d16',
+  },
+  investigatorLockedBox: {
+    backgroundColor: '#0f172a',
+    borderRadius: 14,
+    padding: 16,
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#10b981',
+    marginVertical: 4,
+  },
+  investigatorLockedTitle: {
+    color: '#10b981',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginTop: 4,
+  },
+  lockedTargetText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  lockedDetailDesc: {
+    color: '#fca5a5',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 15,
+  },
+  lockedResultBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 8,
+    fontWeight: '900',
+    fontSize: 12,
+    marginTop: 6,
+    overflow: 'hidden',
+  },
+  lockedFooterHint: {
+    color: '#64748b',
+    fontSize: 11,
+    fontStyle: 'italic',
+    marginTop: 10,
   },
 });

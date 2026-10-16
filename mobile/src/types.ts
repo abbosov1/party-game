@@ -53,6 +53,12 @@ export interface MafiaGameState {
   last_words_author_name?: string | null;
   mafia_votes?: Record<string, string>;
   sheriff_results?: Record<string, string>;
+  sheriff_action?: {
+    type: 'check' | 'kill';
+    target_id: string;
+    target_name?: string;
+    result?: string;
+  } | null;
   don_results?: Record<string, 'SHERIFF' | 'NOT_SHERIFF'>;
   doctor_self_heals_used?: number;
   last_doctor_target?: string | null;
