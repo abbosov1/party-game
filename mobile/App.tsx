@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View, Alert } from 'react-native';
-import { DEFAULT_HOST, DEFAULT_PORT } from './src/constants';
+import { getAutoServerHost, DEFAULT_PORT } from './src/constants';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
 import { MafiaGameScreen } from './src/screens/MafiaGameScreen';
@@ -10,8 +10,8 @@ import { LobbyState, MafiaGameState } from './src/types';
 
 export default function App() {
   const [screen, setScreen] = useState<'home' | 'lobby' | 'game'>('home');
-  // Default to local network IP for ease of multi-device testing
-  const [serverHost, setServerHost] = useState('10.18.32.155');
+  // Auto-detect the computer IP from the Expo connection
+  const [serverHost, setServerHost] = useState(getAutoServerHost());
   const [serverPort, setServerPort] = useState(DEFAULT_PORT);
 
   const [roomCode, setRoomCode] = useState('');
@@ -45,10 +45,31 @@ export default function App() {
     };
   }, [screen]);
 
-  const handleRoomJoined = (code: string, pid: string, host: boolean) => {
+  const handleRoomJoined = (
+    code: string,
+    pid: string,
+    host: boolean,
+    initialPlayer?: { id: string; nickname: string; avatar_color: string; is_host: boolean }
+  ) => {
     setRoomCode(code);
     setPlayerId(pid);
     setIsHost(host);
+    if (initialPlayer) {
+      setLobbyState({
+        room_code: code,
+        host_id: host ? pid : '',
+        selected_game: 'mafia',
+        players: [
+          {
+            id: pid,
+            nickname: initialPlayer.nickname,
+            avatar_color: initialPlayer.avatar_color,
+            is_host: host,
+            is_connected: true,
+          },
+        ],
+      });
+    }
     setScreen('lobby');
 
     // Connect WebSocket

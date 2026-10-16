@@ -1,7 +1,29 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
+import Constants from 'expo-constants';
 
-// Default development IP - can be adjusted or entered in the app settings modal
-export const DEFAULT_HOST = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
+export const getAutoServerHost = (): string => {
+  // 1. Try Expo Constants hostUri (e.g. "10.18.8.209:8081" -> "10.18.8.209")
+  const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest?.debuggerHost;
+  if (hostUri) {
+    const ip = hostUri.split(':')[0];
+    if (ip && ip !== 'localhost' && ip !== '127.0.0.1') {
+      return ip;
+    }
+  }
+
+  // 2. Try NativeModules scriptURL
+  const scriptURL = NativeModules.SourceCode?.scriptURL;
+  if (scriptURL) {
+    const match = scriptURL.match(/:\/\/([^:/]+)/);
+    if (match && match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
+      return match[1];
+    }
+  }
+
+  // 3. Fallback to active Wi-Fi IP
+  return '10.18.8.209';
+};
+
 export const DEFAULT_PORT = '8001';
 
 export const AVATAR_COLORS = [

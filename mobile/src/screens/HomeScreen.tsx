@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
-import { AVATAR_COLORS, DEFAULT_HOST, DEFAULT_PORT } from '../constants';
+import { AVATAR_COLORS, DEFAULT_PORT } from '../constants';
 import { Avatar } from '../components/Avatar';
 
 interface HomeScreenProps {
@@ -19,7 +19,12 @@ interface HomeScreenProps {
   setServerHost: (h: string) => void;
   serverPort: string;
   setServerPort: (p: string) => void;
-  onRoomJoined: (roomCode: string, playerId: string, isHost: boolean) => void;
+  onRoomJoined: (
+    roomCode: string,
+    playerId: string,
+    isHost: boolean,
+    initialPlayer?: { id: string; nickname: string; avatar_color: string; is_host: boolean }
+  ) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -34,8 +39,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [selectedColor, setSelectedColor] = useState(AVATAR_COLORS[6]); // indigo
   const [showSettings, setShowSettings] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
 
   const getBaseUrl = () => `http://${serverHost}:${serverPort}`;
+
+  const fetchWithTimeout = async (url: string, options: any = {}, timeoutMs = 4000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
+      return res;
+    } catch (err: any) {
+      clearTimeout(timer);
+      if (err.name === 'AbortError') {
+        throw new Error(`Connection timed out (4s). Server at ${url} is unreachable.\nCheck Wi-Fi and Settings ⚙️`);
+      }
+      throw err;
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    try {
+      const res = await fetchWithTimeout(`${getBaseUrl()}/`, {}, 3000);
+      if (res.ok) {
+        Alert.alert('✅ Connected!', `Successfully connected to game server at ${getBaseUrl()}`);
+      } else {
+        Alert.alert('⚠️ Server Error', `Server replied with HTTP status ${res.status}`);
+      }
+    } catch (err: any) {
+      Alert.alert('❌ Connection Failed', `Cannot reach ${getBaseUrl()}.\nError: ${err.message}`);
+    } finally {
+      setTestingConnection(false);
+    }
+  };
 
   const handleCreateRoom = async () => {
     if (!nickname.trim()) {
@@ -45,25 +83,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     setIsLoading(true);
     try {
-      const res = await fetch(`${getBaseUrl()}/api/rooms/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nickname: nickname.trim(),
-          avatar_color: selectedColor,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        `${getBaseUrl()}/api/rooms/create`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nickname: nickname.trim(),
+            avatar_color: selectedColor,
+          }),
+        },
+        4000
+      );
 
       if (!res.ok) {
         throw new Error(`Server returned ${res.status}`);
       }
 
       const data = await res.json();
-      onRoomJoined(data.room_code, data.player_id, true);
+      onRoomJoined(data.room_code, data.player_id, true, {
+        id: data.player_id,
+        nickname: nickname.trim(),
+        avatar_color: selectedColor,
+        is_host: true,
+      });
     } catch (err: any) {
       Alert.alert(
         'Connection Error',
-        `Could not connect to game server at ${getBaseUrl()}.\nPlease verify server IP in Settings ⚙️\nError: ${err.message}`
+        `Could not connect to game server at ${getBaseUrl()}.\nPlease check your computer Wi-Fi IP in Settings ⚙️\nError: ${err.message}`
       );
     } finally {
       setIsLoading(false);
@@ -82,15 +129,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     setIsLoading(true);
     try {
-      const res = await fetch(`${getBaseUrl()}/api/rooms/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: roomCodeInput.trim().toUpperCase(),
-          nickname: nickname.trim(),
-          avatar_color: selectedColor,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        `${getBaseUrl()}/api/rooms/join`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: roomCodeInput.trim().toUpperCase(),
+            nickname: nickname.trim(),
+            avatar_color: selectedColor,
+          }),
+        },
+        4000
+      );
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
@@ -98,7 +149,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
 
       const data = await res.json();
-      onRoomJoined(data.room_code, data.player_id, false);
+      onRoomJoined(data.room_code, data.player_id, false, {
+        id: data.player_id,
+        nickname: nickname.trim(),
+        avatar_color: selectedColor,
+        is_host: false,
+      });
     } catch (err: any) {
       Alert.alert('Cannot Join Room', err.message);
     } finally {
@@ -141,8 +197,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               placeholderTextColor="#64748b"
               autoCapitalize="none"
             />
+            <TouchableOpacity
+              style={[styles.testConnBtn, testingConnection && { opacity: 0.6 }]}
+              onPress={handleTestConnection}
+              disabled={testingConnection}
+            >
+              <Text style={styles.testConnBtnText}>
+                {testingConnection ? 'Проверка связи...' : 'ПРОВЕРИТЬ СВЯЗЬ С СЕРВЕРОМ'}
+              </Text>
+            </TouchableOpacity>
             <Text style={styles.settingsHint}>
-              Tip: Put your laptop's Wi-Fi IP so friends on the same Wi-Fi can join!
+              Текущий адрес: http://{serverHost}:{serverPort} (определяется автоматически)
             </Text>
           </View>
         )}
@@ -317,6 +382,19 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     fontSize: 11,
     marginTop: 6,
+  },
+  testConnBtn: {
+    backgroundColor: '#3b82f6',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  testConnBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   card: {
     backgroundColor: '#131b2e',
