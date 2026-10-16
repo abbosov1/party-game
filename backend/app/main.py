@@ -3,13 +3,11 @@ import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from .models import Player, CreateRoomRequest, JoinRoomRequest, GameType
+from .models import Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType
 from .rooms import room_manager
 
-# Background task for game clock ticks
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Start ticker task
     ticker_task = asyncio.create_task(game_ticker_loop())
     yield
     ticker_task.cancel()
@@ -26,7 +24,6 @@ async def game_ticker_loop():
 
 app = FastAPI(title="Campus Party Game Server", lifespan=lifespan)
 
-# Allow CORS for Expo mobile client, web, and emulators
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -37,7 +34,7 @@ app.add_middleware(
 
 @app.get("/")
 def read_root():
-    return {"status": "ok", "app": "Campus Party Games", "version": "1.0.0"}
+    return {"status": "ok", "app": "Campus Party Games", "version": "2.0.0"}
 
 @app.post("/api/rooms/create")
 def create_room(req: CreateRoomRequest):
@@ -65,7 +62,6 @@ def join_room(req: JoinRoomRequest):
     if len(room.players) >= 30:
         raise HTTPException(status_code=400, detail="Room is full (max 30 players)")
 
-    # Check if a player with this nickname is already in room or reconnecting
     player_id = str(uuid.uuid4())
     player = Player(
         id=player_id,
@@ -80,6 +76,14 @@ def join_room(req: JoinRoomRequest):
         "player_id": player_id,
         "is_host": False
     }
+
+@app.post("/api/rooms/leave")
+async def leave_room(req: LeaveRoomRequest):
+    code = req.code.upper().strip()
+    room = room_manager.get_room(code)
+    if room:
+        await room_manager.unregister_socket(code, req.player_id)
+    return {"status": "ok"}
 
 @app.get("/api/rooms/{code}")
 def check_room(code: str):
@@ -109,15 +113,7 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
             data = await websocket.receive_json()
             msg_type = data.get("type")
 
-            if msg_type == "select_game" and room.host_id == player_id:
-                game_name = data.get("game")
-                try:
-                    room.selected_game = GameType(game_name)
-                    await room_manager.broadcast_room_state(code)
-                except ValueError:
-                    pass
-
-            elif msg_type == "start_game" and room.host_id == player_id:
+            if msg_type == "start_game" and room.host_id == player_id:
                 started = room.start_game()
                 if started:
                     await room_manager.broadcast_room_state(code)
@@ -126,6 +122,20 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                         "type": "error",
                         "message": "Need at least 3 players to start Mafia!"
                     })
+
+            elif msg_type == "leave_room":
+                await room_manager.unregister_socket(code, player_id)
+                break
+
+            elif msg_type == "toggle_mic":
+                if player_id in room.players:
+                    room.players[player_id].mic_muted = not room.players[player_id].mic_muted
+                    await room_manager.broadcast_room_state(code)
+
+            elif msg_type == "toggle_deafen":
+                if player_id in room.players:
+                    room.players[player_id].deafened = not room.players[player_id].deafened
+                    await room_manager.broadcast_room_state(code)
 
             elif msg_type == "game_action" and room.current_game:
                 action = data.get("action")
@@ -138,8 +148,7 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                 await room_manager.broadcast_room_state(code)
 
     except WebSocketDisconnect:
-        room_manager.unregister_socket(code, player_id)
-        await room_manager.broadcast_room_state(code)
+        await room_manager.unregister_socket(code, player_id)
     except Exception as e:
         print(f"WS error: {e}")
-        room_manager.unregister_socket(code, player_id)
+        await room_manager.unregister_socket(code, player_id)

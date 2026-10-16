@@ -81,6 +81,8 @@ export default function App() {
         <LobbyScreen
           lobbyState={lobbyState}
           myPlayerId={playerId}
+          serverHost={serverHost}
+          serverPort={serverPort}
           onLeaveRoom={handleLeaveRoom}
         />
       )}

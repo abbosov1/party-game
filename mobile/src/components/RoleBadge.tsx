@@ -5,7 +5,7 @@ import { MafiaRole } from '../types';
 
 interface RoleBadgeProps {
   role: MafiaRole | string;
-  size?: 'small' | 'large';
+  size?: 'small' | 'large' | 'banner';
   showDescription?: boolean;
 }
 
@@ -16,50 +16,83 @@ export const RoleBadge: React.FC<RoleBadgeProps> = ({
 }) => {
   const getRoleConfig = (r: string) => {
     switch (r.toLowerCase()) {
+      case 'don':
+        return {
+          title: 'ДОН МАФИИ (DON)',
+          team: 'ЧЕРНЫЕ / MAFIA',
+          color: '#dc2626',
+          bgColor: 'rgba(220, 38, 38, 0.2)',
+          icon: <FontAwesome5 name="crown" size={size === 'large' ? 32 : 14} color="#dc2626" />,
+          desc: 'Главарь черных! Назначает жертв и просыпается ночью отдельно, чтобы выследить Шерифа.',
+        };
       case 'mafia':
         return {
-          title: 'CAMPUS MAFIA',
+          title: 'МАФИЯ (MAFIA)',
+          team: 'ЧЕРНЫЕ / MAFIA',
           color: '#ef4444',
           bgColor: 'rgba(239, 68, 68, 0.15)',
           icon: <FontAwesome5 name="user-secret" size={size === 'large' ? 32 : 14} color="#ef4444" />,
-          desc: 'Vote with fellow Mafia during the Night to eliminate students without being caught.',
+          desc: 'Стреляет ночью вместе с сообщниками. Днем притворяется честным студентом.',
+        };
+      case 'sheriff':
+      case 'detective':
+        return {
+          title: 'ШЕРИФ / КОМИССАР',
+          team: 'КРАСНЫЕ / CIVILIANS',
+          color: '#3b82f6',
+          bgColor: 'rgba(59, 130, 246, 0.15)',
+          icon: <FontAwesome5 name="shield-alt" size={size === 'large' ? 30 : 14} color="#3b82f6" />,
+          desc: 'Лидер мирных! Каждую ночь может проверить статус игрока («Проверить») или произвести точный выстрел («Застрелить»).',
         };
       case 'doctor':
         return {
-          title: 'STUDENT DOCTOR',
+          title: 'ДОКТОР (DOCTOR)',
+          team: 'КРАСНЫЕ / CIVILIANS',
           color: '#10b981',
           bgColor: 'rgba(16, 185, 129, 0.15)',
           icon: <FontAwesome5 name="user-md" size={size === 'large' ? 32 : 14} color="#10b981" />,
-          desc: 'Choose one student each night to heal and protect from Mafia attacks.',
-        };
-      case 'detective':
-        return {
-          title: 'CAMPUS DETECTIVE',
-          color: '#3b82f6',
-          bgColor: 'rgba(59, 130, 246, 0.15)',
-          icon: <FontAwesome5 name="search" size={size === 'large' ? 30 : 14} color="#3b82f6" />,
-          desc: 'Investigate one student each night to discover if they are Mafia or Innocent.',
+          desc: 'Спасает одного студента каждую ночь. Себя можно лечить только 1 раз за игру. Нельзя лечить подряд.',
         };
       case 'jester':
         return {
-          title: 'THE EXPELLED JESTER',
+          title: 'ШУТ / КАМИКАДЗЕ',
+          team: 'ОДИНОЧКА / NEUTRAL',
           color: '#f59e0b',
           bgColor: 'rgba(245, 158, 11, 0.15)',
           icon: <MaterialCommunityIcons name="drama-masks" size={size === 'large' ? 34 : 16} color="#f59e0b" />,
-          desc: 'Your sole mission is to act suspicious and get voted out during the day! If you are lynched, YOU WIN ALONE!',
+          desc: 'Ваша цель — вести себя максимально подозрительно и заставить город казнить вас! Если вас повесят — ВЫ ПОБЕЖДАЕТЕ ОДИН!',
         };
       default:
         return {
-          title: 'HONEST STUDENT',
+          title: 'МИРНЫЙ ЖИТЕЛЬ',
+          team: 'КРАСНЫЕ / CIVILIANS',
           color: '#8b5cf6',
           bgColor: 'rgba(139, 92, 246, 0.15)',
           icon: <FontAwesome5 name="user-graduate" size={size === 'large' ? 30 : 14} color="#8b5cf6" />,
-          desc: 'Use daytime debates, clues, and voting to find and expel the undercover Mafia.',
+          desc: 'Ночью спит. Главное оружие — анализ речей, логика и голосование на дневном суде.',
         };
     }
   };
 
   const config = getRoleConfig(role);
+
+  // Persistent header banner visible during the entire game
+  if (size === 'banner') {
+    return (
+      <View style={[styles.banner, { borderColor: config.color, backgroundColor: config.bgColor }]}>
+        <View style={styles.bannerLeft}>
+          {config.icon}
+          <View style={{ marginLeft: 8 }}>
+            <Text style={styles.bannerSubtitle}>ВАША РОЛЬ:</Text>
+            <Text style={[styles.bannerTitle, { color: config.color }]}>{config.title}</Text>
+          </View>
+        </View>
+        <View style={[styles.teamPill, { backgroundColor: config.color }]}>
+          <Text style={styles.teamText}>{config.team.split('/')[0].trim()}</Text>
+        </View>
+      </View>
+    );
+  }
 
   if (size === 'large') {
     return (
@@ -68,6 +101,9 @@ export const RoleBadge: React.FC<RoleBadgeProps> = ({
           {config.icon}
         </View>
         <Text style={[styles.largeTitle, { color: config.color }]}>{config.title}</Text>
+        <View style={[styles.teamBadge, { borderColor: config.color }]}>
+          <Text style={[styles.teamBadgeText, { color: config.color }]}>{config.team}</Text>
+        </View>
         {showDescription && <Text style={styles.largeDescription}>{config.desc}</Text>}
       </View>
     );
@@ -96,17 +132,48 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
   },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    marginHorizontal: 16,
+    marginVertical: 6,
+  },
+  bannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  bannerSubtitle: {
+    color: '#94a3b8',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  bannerTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  teamPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  teamText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '900',
+  },
   largeCard: {
     backgroundColor: '#111827',
     borderRadius: 16,
     borderWidth: 2,
     padding: 20,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 8,
     marginVertical: 12,
   },
   largeIconCircle: {
@@ -121,7 +188,19 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '900',
     letterSpacing: 1,
-    marginBottom: 8,
+    marginBottom: 6,
+  },
+  teamBadge: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    marginBottom: 12,
+  },
+  teamBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   largeDescription: {
     color: '#cbd5e1',

@@ -9,18 +9,31 @@ export interface Player {
   is_connected?: boolean;
   is_alive?: boolean;
   role?: string;
+  mic_muted?: boolean;
+  deafened?: boolean;
 }
 
 export type MafiaPhase =
   | 'role_reveal'
   | 'night'
   | 'day_announcement'
+  | 'last_word_night'
   | 'day_discussion'
   | 'day_voting'
-  | 'day_execution'
+  | 'day_defense'
+  | 'day_revote'
+  | 'last_word_day'
   | 'game_over';
 
-export type MafiaRole = 'mafia' | 'doctor' | 'detective' | 'civilian' | 'jester';
+export type MafiaRole = 'mafia' | 'don' | 'sheriff' | 'doctor' | 'civilian' | 'jester';
+
+export interface ChatMessage {
+  sender_id: string;
+  sender_name: string;
+  text: string;
+  timestamp: number;
+  is_ghost: boolean;
+}
 
 export interface MafiaGameState {
   game_type: 'mafia';
@@ -32,15 +45,17 @@ export interface MafiaGameState {
   players: Player[];
   announcement: string;
   winner?: 'civilians' | 'mafia' | 'jester' | null;
+  personal_outcome?: 'won' | 'lost' | 'lost_early' | null;
+  night_casualty?: string | null;
+  day_casualty?: string | null;
+  current_defense_player_id?: string | null;
   mafia_votes?: Record<string, string>;
-  investigations?: Record<string, 'MAFIA' | 'INNOCENT'>;
+  sheriff_results?: Record<string, 'MAFIA' | 'INNOCENT'>;
+  don_results?: Record<string, 'SHERIFF' | 'NOT_SHERIFF'>;
+  doctor_self_heals_used?: number;
+  last_doctor_target?: string | null;
   day_votes?: Record<string, string>;
-  ghost_messages?: Array<{
-    sender_id: string;
-    sender_name: string;
-    text: string;
-    timestamp: number;
-  }>;
+  chat_messages?: ChatMessage[];
 }
 
 export interface LobbyState {

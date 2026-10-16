@@ -15,6 +15,8 @@ class Player(BaseModel):
     is_host: bool = False
     is_ready: bool = False
     is_connected: bool = True
+    mic_muted: bool = False
+    deafened: bool = False
     joined_at: float = Field(default_factory=time.time)
 
 class RoomStatus(str, Enum):
@@ -40,7 +42,10 @@ class JoinRoomRequest(BaseModel):
     nickname: str
     avatar_color: Optional[str] = "#ec4899"
 
-# WebSocket message protocol
+class LeaveRoomRequest(BaseModel):
+    code: str
+    player_id: str
+
 class WSMessage(BaseModel):
     type: str
     payload: Dict[str, Any] = Field(default_factory=dict)

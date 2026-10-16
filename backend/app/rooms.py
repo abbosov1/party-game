@@ -9,7 +9,6 @@ from .games.base import BaseGame
 from .games.mafia import CampusMafiaGame
 
 def generate_room_code(length: int = 6) -> str:
-    # Easy to read uppercase letters & digits, avoiding confusing characters (0, O, 1, I)
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(random.choices(alphabet, k=length))
 
@@ -30,8 +29,8 @@ class Room:
         self.last_activity = time.time()
 
     def remove_player(self, player_id: str):
+        """Immediately remove player card if in lobby."""
         if player_id in self.players:
-            # If in lobby, remove
             if self.status == RoomStatus.LOBBY:
                 del self.players[player_id]
                 if self.host_id == player_id and self.players:
@@ -40,14 +39,13 @@ class Room:
                     self.host_id = next_host.id
                     next_host.is_host = True
             else:
-                # Mark disconnected if in game
                 self.players[player_id].is_connected = False
         if player_id in self.sockets:
             del self.sockets[player_id]
         self.last_activity = time.time()
 
     def start_game(self) -> bool:
-        if len(self.players) < 3: # Min 3 players for Mafia testing
+        if len(self.players) < 3: # Min 3 players for testing
             return False
         
         self.status = RoomStatus.PLAYING
@@ -90,14 +88,25 @@ class RoomManager:
             room.players[player_id].is_connected = True
         await self.broadcast_room_state(room_code)
 
-    def unregister_socket(self, room_code: str, player_id: str):
+    async def unregister_socket(self, room_code: str, player_id: str):
         room = self.get_room(room_code)
         if not room:
             return
-        if player_id in room.sockets:
-            del room.sockets[player_id]
-        if player_id in room.players:
-            room.players[player_id].is_connected = False
+        # If in lobby, clean up card immediately!
+        if room.status == RoomStatus.LOBBY:
+            room.remove_player(player_id)
+        else:
+            if player_id in room.sockets:
+                del room.sockets[player_id]
+            if player_id in room.players:
+                room.players[player_id].is_connected = False
+        
+        # If room becomes empty, clean up room
+        if not room.players:
+            if room_code in self.rooms:
+                del self.rooms[room_code]
+        else:
+            await self.broadcast_room_state(room_code)
 
     async def broadcast_room_state(self, room_code: str):
         room = self.get_room(room_code)
@@ -107,7 +116,6 @@ class RoomManager:
         dead_sockets = []
 
         if room.status == RoomStatus.LOBBY:
-            # Broadcast lobby state
             state = {
                 "type": "lobby_state",
                 "room_code": room.code,
@@ -122,7 +130,6 @@ class RoomManager:
                     dead_sockets.append(pid)
 
         elif room.status == RoomStatus.PLAYING and room.current_game:
-            # Broadcast personalized game state to each player!
             for pid, ws in list(room.sockets.items()):
                 try:
                     player_state = room.current_game.get_state_for_player(pid)
@@ -135,14 +142,12 @@ class RoomManager:
                     dead_sockets.append(pid)
 
         for pid in dead_sockets:
-            self.unregister_socket(room_code, pid)
+            await self.unregister_socket(room_code, pid)
 
     async def tick_games(self):
-        """Loop through all active games and tick their timers."""
         for code, room in list(self.rooms.items()):
             if room.status == RoomStatus.PLAYING and room.current_game:
-                changed = room.current_game.tick()
-                # Broadcast every second or when phase changes
+                room.current_game.tick()
                 await self.broadcast_room_state(code)
 
 room_manager = RoomManager()

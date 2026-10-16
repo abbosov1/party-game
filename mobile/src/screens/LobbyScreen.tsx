@@ -8,7 +8,7 @@ import {
   Share,
   Alert,
 } from 'react-native';
-import { FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { LobbyState, Player } from '../types';
 import { Avatar } from '../components/Avatar';
 import { wsService } from '../services/websocket';
@@ -16,18 +16,22 @@ import { wsService } from '../services/websocket';
 interface LobbyScreenProps {
   lobbyState: LobbyState | null;
   myPlayerId: string;
+  serverHost: string;
+  serverPort: string;
   onLeaveRoom: () => void;
 }
 
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   lobbyState,
   myPlayerId,
+  serverHost,
+  serverPort,
   onLeaveRoom,
 }) => {
   if (!lobbyState) {
     return (
       <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Connecting to party room...</Text>
+        <Text style={styles.loadingText}>Подключение к комнате...</Text>
       </View>
     );
   }
@@ -39,58 +43,106 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleShareCode = async () => {
     try {
       await Share.share({
-        message: `Join our Campus Party game! Open the app and enter Room Code: ${lobbyState.room_code}`,
+        message: `Заходи в нашу игру «Мафия»! Открой приложение и введи код комнаты: ${lobbyState.room_code}`,
       });
     } catch (err: any) {
       console.log('Error sharing:', err.message);
     }
   };
 
+  const handleLeaveLobby = async () => {
+    try {
+      wsService.send({ type: 'leave_room' });
+      await fetch(`http://${serverHost}:${serverPort}/api/rooms/leave`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: lobbyState.room_code,
+          player_id: myPlayerId,
+        }),
+      });
+    } catch (e) {
+      // ignore
+    }
+    onLeaveRoom();
+  };
+
   const handleStartGame = () => {
     if (!canStart) {
       Alert.alert(
-        'More Players Needed',
-        `Campus Mafia needs at least 3 players. Currently ${playersCount} joined. Tell your classmates to enter code: ${lobbyState.room_code}!`
+        'Нужно больше игроков',
+        `Для игры в Мафию нужно минимум 3 игрока. Сейчас в комнате: ${playersCount}. Сообщите друзьям код: ${lobbyState.room_code}`
       );
       return;
     }
+    // Host starts immediately without waiting for ready buttons
     wsService.send({ type: 'start_game' });
   };
+
+  const handleToggleMic = () => {
+    wsService.send({ type: 'toggle_mic' });
+  };
+
+  const handleToggleDeafen = () => {
+    wsService.send({ type: 'toggle_deafen' });
+  };
+
+  const me = lobbyState.players.find((p) => p.id === myPlayerId);
 
   return (
     <View style={styles.container}>
       {/* Top Bar */}
       <View style={styles.topBar}>
-        <TouchableOpacity style={styles.leaveBtn} onPress={onLeaveRoom}>
-          <Ionicons name="arrow-back" size={20} color="#94a3b8" />
-          <Text style={styles.leaveText}>Leave</Text>
+        <TouchableOpacity style={styles.leaveBtn} onPress={handleLeaveLobby}>
+          <Ionicons name="log-out-outline" size={20} color="#f87171" />
+          <Text style={styles.leaveText}>Покинуть лобби</Text>
         </TouchableOpacity>
-        <View style={styles.statusPill}>
-          <View style={styles.greenDot} />
-          <Text style={styles.statusText}>LOBBY</Text>
+
+        {/* Audio Quick Controls */}
+        <View style={styles.audioControls}>
+          <TouchableOpacity
+            style={[styles.audioIconBtn, me?.mic_muted && styles.audioIconBtnActive]}
+            onPress={handleToggleMic}
+          >
+            <Ionicons
+              name={me?.mic_muted ? 'mic-off' : 'mic'}
+              size={18}
+              color={me?.mic_muted ? '#f87171' : '#4ade80'}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.audioIconBtn, me?.deafened && styles.audioIconBtnActive]}
+            onPress={handleToggleDeafen}
+          >
+            <Ionicons
+              name={me?.deafened ? 'volume-mute' : 'volume-high'}
+              size={18}
+              color={me?.deafened ? '#f87171' : '#38bdf8'}
+            />
+          </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Room Code Card */}
         <View style={styles.codeCard}>
-          <Text style={styles.codeLabel}>ROOM CODE</Text>
+          <Text style={styles.codeLabel}>КОД ВАШЕЙ КОМНАТЫ</Text>
           <Text style={styles.codeText}>{lobbyState.room_code}</Text>
           <TouchableOpacity style={styles.shareBtn} onPress={handleShareCode}>
             <FontAwesome5 name="share-alt" size={14} color="#38bdf8" />
-            <Text style={styles.shareText}>Share Code with Classmates</Text>
+            <Text style={styles.shareText}>Поделиться кодом со студентами</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Selected Game Card */}
+        {/* Game Mode Info */}
         <View style={styles.gameCard}>
           <View style={styles.gameIconCircle}>
             <FontAwesome5 name="user-secret" size={26} color="#ef4444" />
           </View>
           <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.gameTitle}>CAMPUS MAFIA</Text>
+            <Text style={styles.gameTitle}>ГОРОДСКАЯ МАФИЯ 2.0</Text>
             <Text style={styles.gameSubtitle}>
-              {playersCount} {playersCount === 1 ? 'student' : 'students'} ready · Min 3 required
+              Шериф (Проверка/Выстрел), Дон, Доктор, Шут и Голосовой чат
             </Text>
           </View>
         </View>
@@ -99,7 +151,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <View style={styles.playersSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
-              CLASSMATES IN ROOM ({playersCount}/30)
+              УЧАСТНИКИ В ЛОББИ ({playersCount}/30)
             </Text>
           </View>
 
@@ -113,11 +165,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     color={p.avatar_color}
                     size={46}
                     isHost={p.is_host}
+                    micMuted={p.mic_muted}
+                    deafened={p.deafened}
                   />
                   <Text style={styles.playerName} numberOfLines={1}>
-                    {p.nickname} {isMe && '(You)'}
+                    {p.nickname} {isMe && '(Вы)'}
                   </Text>
-                  {p.is_host && <Text style={styles.hostBadge}>HOST</Text>}
+                  {p.is_host && <Text style={styles.hostBadge}>ВЕДУЩИЙ</Text>}
                 </View>
               );
             })}
@@ -125,25 +179,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </View>
       </ScrollView>
 
-      {/* Bottom Start Game Area */}
+      {/* Start Game / Waiting Bar */}
       <View style={styles.bottomArea}>
         {isHost ? (
           <TouchableOpacity
             style={[styles.startBtn, !canStart && styles.startBtnDisabled]}
             onPress={handleStartGame}
           >
-            <FontAwesome5 name="play" size={18} color="#ffffff" />
+            <FontAwesome5 name="play" size={16} color="#ffffff" />
             <Text style={styles.startBtnText}>
               {canStart
-                ? 'START CAMPUS MAFIA'
-                : `WAITING FOR PLAYERS (${playersCount}/3)`}
+                ? 'НАЧАТЬ ИГРУ'
+                : `ОЖИДАНИЕ ИГРОКОВ (${playersCount}/3)`}
             </Text>
           </TouchableOpacity>
         ) : (
           <View style={styles.waitingNotice}>
             <Ionicons name="time-outline" size={20} color="#38bdf8" />
             <Text style={styles.waitingText}>
-              Waiting for host to launch the match...
+              Создатель комнаты запустит игру вручную...
             </Text>
           </View>
         )}
@@ -182,34 +236,32 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   leaveText: {
-    color: '#94a3b8',
-    fontSize: 15,
-    fontWeight: '600',
+    color: '#f87171',
+    fontSize: 14,
+    fontWeight: '700',
   },
-  statusPill: {
+  audioControls: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+  },
+  audioIconBtn: {
     backgroundColor: '#1e293b',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    gap: 6,
+    borderRadius: 18,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
   },
-  greenDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#10b981',
-  },
-  statusText: {
-    color: '#e2e8f0',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
+  audioIconBtnActive: {
+    borderColor: '#f87171',
+    backgroundColor: 'rgba(248, 113, 113, 0.15)',
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
   codeCard: {
     backgroundColor: '#131b2e',
@@ -228,7 +280,7 @@ const styles = StyleSheet.create({
   },
   codeText: {
     color: '#38bdf8',
-    fontSize: 40,
+    fontSize: 42,
     fontWeight: '900',
     letterSpacing: 6,
     marginVertical: 4,
@@ -268,13 +320,13 @@ const styles = StyleSheet.create({
   },
   gameTitle: {
     color: '#ffffff',
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   gameSubtitle: {
     color: '#94a3b8',
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
   playersSection: {
