@@ -20,6 +20,8 @@ class Room:
         self.status: RoomStatus = RoomStatus.LOBBY
         self.players: Dict[str, Player] = {host.id: host}
         self.sockets: Dict[str, WebSocket] = {}
+        self.call_sockets: Dict[str, WebSocket] = {}
+        self.call_participants: Dict[str, Dict[str, Any]] = {}
         self.current_game: Optional[BaseGame] = None
         self.created_at = time.time()
         self.last_activity = time.time()
@@ -187,6 +189,123 @@ class RoomManager:
 
         for pid in dead_sockets:
             await self.unregister_socket(room_code, pid)
+
+    async def register_call_socket(self, room_code: str, player_id: str, nickname: str, websocket: WebSocket):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        room.call_sockets[player_id] = websocket
+        room.call_participants[player_id] = {
+            "id": player_id,
+            "nickname": nickname,
+            "muted": False,
+            "speaking": False,
+        }
+
+        # Send list of current call participants to the joining student
+        await websocket.send_json({
+            "type": "init_peers",
+            "peers": list(room.call_participants.values()),
+            "my_id": player_id,
+        })
+
+        # Announce to other call participants
+        for pid, ws in list(room.call_sockets.items()):
+            if pid != player_id:
+                try:
+                    await ws.send_json({
+                        "type": "peer_joined",
+                        "peer_id": player_id,
+                        "nickname": nickname,
+                    })
+                except Exception:
+                    pass
+
+        await self.broadcast_call_update(room_code)
+
+    async def forward_call_signal(self, room_code: str, from_id: str, target_id: str, signal_data: Any):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        target_ws = room.call_sockets.get(target_id)
+        if target_ws:
+            try:
+                await target_ws.send_json({
+                    "type": "signal",
+                    "from_id": from_id,
+                    "signal_data": signal_data,
+                })
+            except Exception:
+                pass
+
+    async def update_call_status(self, room_code: str, player_id: str, muted: bool, speaking: bool):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        if player_id in room.call_participants:
+            room.call_participants[player_id]["muted"] = muted
+            room.call_participants[player_id]["speaking"] = speaking
+
+        payload = {
+            "type": "call_status",
+            "peer_id": player_id,
+            "muted": muted,
+            "speaking": speaking,
+        }
+
+        # Broadcast to all call sockets
+        for pid, ws in list(room.call_sockets.items()):
+            if pid != player_id:
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    pass
+
+        # Also notify all mobile game sockets so in-game avatars pulse green in real time!
+        for pid, ws in list(room.sockets.items()):
+            try:
+                await ws.send_json({
+                    "type": "player_speaking_update",
+                    "player_id": player_id,
+                    "speaking": speaking,
+                })
+            except Exception:
+                pass
+
+    async def unregister_call_socket(self, room_code: str, player_id: str):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        if player_id in room.call_sockets:
+            del room.call_sockets[player_id]
+        if player_id in room.call_participants:
+            del room.call_participants[player_id]
+
+        for pid, ws in list(room.call_sockets.items()):
+            try:
+                await ws.send_json({
+                    "type": "peer_left",
+                    "peer_id": player_id,
+                })
+            except Exception:
+                pass
+
+        await self.broadcast_call_update(room_code)
+
+    async def broadcast_call_update(self, room_code: str):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        payload = {
+            "type": "voice_call_update",
+            "call_participants_count": len(room.call_participants),
+            "call_participants": list(room.call_participants.values()),
+        }
+        for pid, ws in list(room.sockets.items()):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                pass
 
     async def tick_games(self):
         for code, room in list(self.rooms.items()):

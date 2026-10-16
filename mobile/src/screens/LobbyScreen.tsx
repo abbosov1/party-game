@@ -11,7 +11,7 @@ import {
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { LobbyState, Player } from '../types';
 import { Avatar } from '../components/Avatar';
-import { VoiceChatBar } from '../components/VoiceChatBar';
+import { VoiceCallBanner } from '../components/VoiceCallBanner';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
 
@@ -47,6 +47,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const isHost = lobbyState.host_id === myPlayerId;
   const playersCount = lobbyState.players.length;
   const canStart = playersCount >= 3;
+  const me = lobbyState.players.find((p) => p.id === myPlayerId);
+  const myNickname = me?.nickname || 'Player';
 
   const handleShareCode = async () => {
     try {
@@ -155,9 +157,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </View>
       </ScrollView>
 
-      {/* Real-time Voice Chat Bar */}
+      {/* Real-time Voice Call Banner */}
       <View style={{ paddingHorizontal: 16 }}>
-        <VoiceChatBar channelLabel="LOBBY VOICE CHAT" />
+        <VoiceCallBanner
+          roomCode={lobbyState.room_code}
+          myPlayerId={myPlayerId}
+          myNickname={myNickname}
+          serverHost={serverHost}
+          serverPort={serverPort}
+          channelLabel="LOBBY GROUP VOICE CHAT"
+        />
       </View>
 
       {/* Start Game / Waiting Bar */}

@@ -14,7 +14,7 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import { MafiaGameState, Player, MafiaRole } from '../types';
 import { Avatar } from '../components/Avatar';
 import { RoleBadge } from '../components/RoleBadge';
-import { VoiceChatBar } from '../components/VoiceChatBar';
+import { VoiceCallBanner } from '../components/VoiceCallBanner';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
 
@@ -22,12 +22,18 @@ interface MafiaGameScreenProps {
   gameState: MafiaGameState;
   myPlayerId: string;
   isHost: boolean;
+  roomCode?: string;
+  serverHost?: string;
+  serverPort?: string;
 }
 
 export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
   gameState,
   myPlayerId,
   isHost,
+  roomCode = 'CAMPUS',
+  serverHost = 'localhost',
+  serverPort = '8001',
 }) => {
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
   const [investigatorSelectedTarget, setInvestigatorSelectedTarget] = useState<Player | null>(null);
@@ -106,6 +112,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
 
   const isAlive = gameState.is_alive;
   const alivePlayers = gameState.players.filter((p) => p.is_alive);
+  const myPlayer = gameState.players.find((p) => p.id === myPlayerId);
+  const myNickname = myPlayer?.nickname || 'Player';
 
   // Phase Metadata in English
   const getPhaseMeta = () => {
@@ -874,10 +882,15 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         )}
       </ScrollView>
 
-      {/* Real-time Voice Chat Bar */}
+      {/* Real-time Voice Call Banner */}
       <View style={styles.voiceBarWrapper}>
-        <VoiceChatBar
-          channelLabel={isAlive ? 'CAMPUS LIVE VOICE' : 'GRAVEYARD GHOST VOICE'}
+        <VoiceCallBanner
+          roomCode={roomCode}
+          myPlayerId={myPlayerId}
+          myNickname={myNickname}
+          serverHost={serverHost}
+          serverPort={serverPort}
+          channelLabel={isAlive ? 'CAMPUS GROUP VOICE CALL' : 'GRAVEYARD VOICE CALL'}
         />
       </View>
 

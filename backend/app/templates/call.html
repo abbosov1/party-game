@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Campus Mafia - Live Voice Chat</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #0b1120;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    /* Telegram Voice Chat Header */
+    .header {
+      padding: 16px 20px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-info h1 {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      background: #10b981;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #10b981;
+      animation: blink 1.5s infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .header-info p {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    .return-app-btn {
+      background: #3b82f6;
+      color: #ffffff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    
+    /* Participants Grid */
+    .participants-container {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .participants-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
+      max-width: 500px;
+      width: 100%;
+    }
+    .participant-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 90px;
+    }
+    .avatar-wrapper {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1e293b;
+      margin-bottom: 8px;
+      transition: all 0.2s ease;
+    }
+    .avatar-wrapper.speaking {
+      box-shadow: 0 0 0 4px #10b981, 0 0 20px rgba(16, 185, 129, 0.6);
+      transform: scale(1.06);
+    }
+    .avatar-letter {
+      font-size: 26px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .mic-badge {
+      position: absolute;
+      bottom: -2px;
+      right: -2px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #0b1120;
+      font-size: 11px;
+    }
+    .mic-badge.unmuted {
+      background: #10b981;
+    }
+    .mic-badge.muted {
+      background: #ef4444;
+    }
+    .participant-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      text-align: center;
+      max-width: 90px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Telegram Central Speaking Wave Animation */
+    .central-status {
+      margin-bottom: 24px;
+      text-align: center;
+    }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid #334155;
+      padding: 6px 16px;
+      border-radius: 30px;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    /* Bottom Telegram Voice Bar */
+    .controls {
+      background: #0f172a;
+      border-top: 1px solid #1e293b;
+      padding: 20px 24px 34px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      position: relative;
+    }
+    .control-btn {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: #1e293b;
+      border: none;
+      color: #94a3b8;
+      font-size: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .control-btn.active-speaker {
+      color: #10b981;
+      background: #064e3b;
+    }
+    .control-btn.muted-speaker {
+      color: #ef4444;
+      background: #450a0a;
+    }
+    
+    /* Main Telegram Big Mic Button */
+    .big-mic-btn {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      background: #10b981;
+      border: none;
+      color: #ffffff;
+      font-size: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 25px rgba(16, 185, 129, 0.4);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .big-mic-btn.is-muted {
+      background: #ef4444;
+      box-shadow: 0 4px 25px rgba(239, 68, 68, 0.4);
+    }
+    .big-mic-btn:active {
+      transform: scale(0.92);
+    }
+    .btn-label {
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: #94a3b8;
+    }
+    .audio-container {
+      display: none;
+    }
+    .background-notice {
+      background: rgba(30, 58, 138, 0.35);
+      border: 1px solid #2563eb;
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin: 10px 20px 0 20px;
+      text-align: center;
+      font-size: 11px;
+      color: #93c5fd;
+      line-height: 15px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Telegram Voice Bar -->
+  <div class="header">
+    <div class="header-info">
+      <h1><span class="live-dot"></span> LIVE VOICE CHAT</h1>
+      <p id="roomDesc">Room: ROOM_CODE • Group Call</p>
+    </div>
+    <button class="return-app-btn" onclick="alert('Voice chat is active! You can switch back to the Campus Mafia app in Expo Go; your microphone and live audio call will remain running in the background.')">
+      📱 Back to App
+    </button>
+  </div>
+
+  <div class="background-notice">
+    💡 <strong>Tip:</strong> Keep this browser tab open. The voice call stays connected in real time in the background while you play Campus Mafia on your phone!
+  </div>
+
+  <!-- Participants Grid -->
+  <div class="participants-container">
+    <div class="central-status">
+      <div class="status-badge" id="callStatusBadge">
+        Connecting to voice room...
+      </div>
+    </div>
+
+    <div class="participants-grid" id="participantsGrid">
+      <!-- Dynamic Participant Cards -->
+    </div>
+  </div>
+
+  <!-- Audio elements container -->
+  <div id="remoteAudios" class="audio-container"></div>
+
+  <!-- Bottom Telegram Controls -->
+  <div class="controls">
+    <!-- Speaker Output Mute -->
+    <div style="display:flex; flex-direction:column; align-items:center;">
+      <button class="control-btn" id="speakerBtn" onclick="toggleSpeaker()">
+        🔊
+      </button>
+      <span class="btn-label" id="speakerLabel">SPEAKER</span>
+    </div>
+
+    <!-- Big Center Mic Button (Mute / Unmute) -->
+    <div style="display:flex; flex-direction:column; align-items:center;">
+      <button class="big-mic-btn" id="micBtn" onclick="toggleMic()">
+        🎙️
+      </button>
+      <span class="btn-label" id="micLabel" style="font-size:11px; font-weight:800; color:#ffffff;">UNMUTED</span>
+    </div>
+
+    <!-- End / Leave Call -->
+    <div style="display:flex; flex-direction:column; align-items:center;">
+      <button class="control-btn" style="background:#334155;" onclick="leaveCall()">
+        ✕
+      </button>
+      <span class="btn-label">LEAVE</span>
+    </div>
+  </div>
+
+  <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomCode = window.location.pathname.split('/').pop().toUpperCase() || 'ROOM';
+    const myNickname = urlParams.get('player') || 'Student_' + Math.floor(Math.random() * 900 + 100);
+    const myId = urlParams.get('id') || 'peer_' + Math.random().toString(36).substring(2, 9);
+
+    document.getElementById('roomDesc').textContent = `Room: ${roomCode} • ${myNickname}`;
+
+    let localStream = null;
+    let ws = null;
+    let isMuted = false;
+    let isDeafened = false;
+    let peers = {}; // peerId -> RTCPeerConnection
+    let participants = {}; // peerId -> { nickname, muted, speaking }
+    let audioContext = null;
+    let analyser = null;
+    let vadInterval = null;
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    async function init() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false
+        });
+
+        setupVAD(localStream);
+        document.getElementById('callStatusBadge').textContent = '🟢 Connected • Mic is LIVE';
+        setupWebSocket();
+      } catch (err) {
+        console.error('Mic access error:', err);
+        document.getElementById('callStatusBadge').innerHTML = '⚠️ Please allow microphone access to talk';
+        alert('Please allow microphone permissions to join the voice call!');
+      }
+    }
+
+    function setupVAD(stream) {
+      try {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioContext.createMediaStreamSource(stream);
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        let wasSpeaking = false;
+
+        vadInterval = setInterval(() => {
+          if (isMuted || !localStream.getAudioTracks()[0].enabled) {
+            if (wasSpeaking) {
+              wasSpeaking = false;
+              sendWsStatus(false);
+              updateMySpeaking(false);
+            }
+            return;
+          }
+
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            sum += dataArray[i];
+          }
+          const avg = sum / dataArray.length;
+          const isSpeaking = avg > 20;
+
+          if (isSpeaking !== wasSpeaking) {
+            wasSpeaking = isSpeaking;
+            sendWsStatus(isSpeaking);
+            updateMySpeaking(isSpeaking);
+          }
+        }, 120);
+      } catch (e) {
+        console.warn('VAD error:', e);
+      }
+    }
+
+    function sendWsStatus(speaking) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'call_status',
+          peer_id: myId,
+          muted: isMuted,
+          speaking: speaking
+        }));
+      }
+    }
+
+    function updateMySpeaking(speaking) {
+      const myCard = document.getElementById('avatar_' + myId);
+      if (myCard) {
+        if (speaking) {
+          myCard.classList.add('speaking');
+        } else {
+          myCard.classList.remove('speaking');
+        }
+      }
+    }
+
+    function setupWebSocket() {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/call/${roomCode}/${myId}?nickname=${encodeURIComponent(myNickname)}`;
+      
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        console.log('[Call WS] Connected to call room signaling');
+      };
+
+      ws.onmessage = async (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          handleSignalingMessage(data);
+        } catch (e) {
+          console.error('[Call WS] Parse error:', e);
+        }
+      };
+
+      ws.onclose = () => {
+        document.getElementById('callStatusBadge').textContent = '🔴 Disconnected from call';
+      };
+    }
+
+    async function handleSignalingMessage(data) {
+      switch (data.type) {
+        case 'init_peers':
+          // List of current peers in room
+          data.peers.forEach(p => {
+            if (p.id !== myId) {
+              participants[p.id] = p;
+              // Peer with lower ID initiates the WebRTC offer
+              if (myId < p.id) {
+                createPeerConnection(p.id, true);
+              } else {
+                createPeerConnection(p.id, false);
+              }
+            }
+          });
+          participants[myId] = { id: myId, nickname: myNickname, muted: isMuted, speaking: false };
+          renderParticipants();
+          break;
+
+        case 'peer_joined':
+          if (data.peer_id !== myId) {
+            participants[data.peer_id] = { id: data.peer_id, nickname: data.nickname, muted: false, speaking: false };
+            renderParticipants();
+            if (myId < data.peer_id) {
+              createPeerConnection(data.peer_id, true);
+            } else {
+              createPeerConnection(data.peer_id, false);
+            }
+          }
+          break;
+
+        case 'peer_left':
+          delete participants[data.peer_id];
+          if (peers[data.peer_id]) {
+            peers[data.peer_id].close();
+            delete peers[data.peer_id];
+          }
+          const audioElem = document.getElementById('audio_' + data.peer_id);
+          if (audioElem) audioElem.remove();
+          renderParticipants();
+          break;
+
+        case 'call_status':
+          if (participants[data.peer_id]) {
+            participants[data.peer_id].muted = data.muted;
+            participants[data.peer_id].speaking = data.speaking;
+            updatePeerVisuals(data.peer_id, data.muted, data.speaking);
+          }
+          break;
+
+        case 'signal':
+          handlePeerSignal(data.from_id, data.signal_data);
+          break;
+      }
+    }
+
+    function createPeerConnection(remotePeerId, isInitiator) {
+      if (peers[remotePeerId]) {
+        return peers[remotePeerId];
+      }
+
+      const pc = new RTCPeerConnection(rtcConfig);
+      peers[remotePeerId] = pc;
+
+      // Add local audio track
+      if (localStream) {
+        localStream.getTracks().forEach(track => {
+          pc.addTrack(track, localStream);
+        });
+      }
+
+      // Handle ICE candidates
+      pc.onicecandidate = (event) => {
+        if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'signal',
+            target_id: remotePeerId,
+            signal_data: { candidate: event.candidate }
+          }));
+        }
+      };
+
+      // Handle remote incoming audio stream
+      pc.ontrack = (event) => {
+        console.log('[WebRTC] Received remote audio stream from:', remotePeerId);
+        let audio = document.getElementById('audio_' + remotePeerId);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.id = 'audio_' + remotePeerId;
+          audio.autoplay = true;
+          audio.playsInline = true;
+          document.getElementById('remoteAudios').appendChild(audio);
+        }
+        audio.srcObject = event.streams[0];
+        audio.muted = isDeafened;
+      };
+
+      if (isInitiator) {
+        pc.onnegotiationneeded = async () => {
+          try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({
+                type: 'signal',
+                target_id: remotePeerId,
+                signal_data: { sdp: pc.localDescription }
+              }));
+            }
+          } catch (e) {
+            console.error('[WebRTC] Offer error:', e);
+          }
+        };
+      }
+
+      return pc;
+    }
+
+    async function handlePeerSignal(fromId, signalData) {
+      let pc = peers[fromId];
+      if (!pc) {
+        pc = createPeerConnection(fromId, false);
+      }
+
+      if (signalData.sdp) {
+        await pc.setRemoteDescription(new RTCSessionDescription(signalData.sdp));
+        if (signalData.sdp.type === 'offer') {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: 'signal',
+              target_id: fromId,
+              signal_data: { sdp: pc.localDescription }
+            }));
+          }
+        }
+      } else if (signalData.candidate) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(signalData.candidate));
+        } catch (e) {
+          console.warn('[WebRTC] Candidate error:', e);
+        }
+      }
+    }
+
+    function renderParticipants() {
+      const grid = document.getElementById('participantsGrid');
+      grid.innerHTML = '';
+
+      Object.values(participants).forEach(p => {
+        const isMe = p.id === myId;
+        const initial = (p.nickname || '?').charAt(0).toUpperCase();
+
+        const card = document.createElement('div');
+        card.className = 'participant-card';
+        card.id = 'card_' + p.id;
+
+        const avatar = document.createElement('div');
+        avatar.className = 'avatar-wrapper' + (p.speaking ? ' speaking' : '');
+        avatar.id = 'avatar_' + p.id;
+        avatar.innerHTML = `
+          <span class="avatar-letter">${initial}</span>
+          <div class="mic-badge ${p.muted ? 'muted' : 'unmuted'}" id="micbadge_${p.id}">
+            ${p.muted ? '🔇' : '🎤'}
+          </div>
+        `;
+
+        const name = document.createElement('div');
+        name.className = 'participant-name';
+        name.textContent = p.nickname + (isMe ? ' (You)' : '');
+
+        card.appendChild(avatar);
+        card.appendChild(name);
+        grid.appendChild(card);
+      });
+    }
+
+    function updatePeerVisuals(peerId, muted, speaking) {
+      const avatar = document.getElementById('avatar_' + peerId);
+      const badge = document.getElementById('micbadge_' + peerId);
+      if (avatar) {
+        if (speaking && !muted) {
+          avatar.classList.add('speaking');
+        } else {
+          avatar.classList.remove('speaking');
+        }
+      }
+      if (badge) {
+        badge.className = 'mic-badge ' + (muted ? 'muted' : 'unmuted');
+        badge.textContent = muted ? '🔇' : '🎤';
+      }
+    }
+
+    function toggleMic() {
+      if (!localStream) return;
+      isMuted = !isMuted;
+      localStream.getAudioTracks().forEach(t => {
+        t.enabled = !isMuted;
+      });
+
+      const micBtn = document.getElementById('micBtn');
+      const micLabel = document.getElementById('micLabel');
+      if (isMuted) {
+        micBtn.classList.add('is-muted');
+        micLabel.textContent = 'MUTED';
+        micLabel.style.color = '#ef4444';
+      } else {
+        micBtn.classList.remove('is-muted');
+        micLabel.textContent = 'UNMUTED';
+        micLabel.style.color = '#10b981';
+      }
+
+      sendWsStatus(false);
+      updatePeerVisuals(myId, isMuted, false);
+    }
+
+    function toggleSpeaker() {
+      isDeafened = !isDeafened;
+      const audios = document.querySelectorAll('#remoteAudios audio');
+      audios.forEach(a => a.muted = isDeafened);
+
+      const btn = document.getElementById('speakerBtn');
+      const label = document.getElementById('speakerLabel');
+      if (isDeafened) {
+        btn.classList.add('muted-speaker');
+        label.textContent = 'MUTED';
+        label.style.color = '#ef4444';
+      } else {
+        btn.classList.remove('muted-speaker');
+        label.textContent = 'SPEAKER';
+        label.style.color = '#94a3b8';
+      }
+    }
+
+    function leaveCall() {
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+      }
+      if (ws) ws.close();
+      window.close();
+      document.body.innerHTML = '<div style="display:flex; height:100vh; align-items:center; justify-content:center; flex-direction:column; color:#94a3b8;"><p style="font-size:18px;">You left the call.</p><p style="margin-top:10px;">Return to the Campus Mafia app in Expo Go.</p></div>';
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>

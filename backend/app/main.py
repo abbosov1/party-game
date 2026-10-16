@@ -1,7 +1,9 @@
+import os
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from .models import Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType
 from .rooms import room_manager
@@ -153,3 +155,46 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
     except Exception as e:
         print(f"WS error: {e}")
         await room_manager.unregister_socket(code, player_id)
+
+@app.get("/call/{room_code}", response_class=HTMLResponse)
+def get_call_page(room_code: str):
+    """Serve the WebRTC Telegram-style multi-user voice call web app."""
+    template_path = os.path.join(os.path.dirname(__file__), "templates", "call.html")
+    if os.path.exists(template_path):
+        with open(template_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse("<h1>Voice call interface not found</h1>", status_code=404)
+
+@app.websocket("/ws/call/{room_code}/{player_id}")
+async def call_websocket_endpoint(websocket: WebSocket, room_code: str, player_id: str, nickname: str = "Player"):
+    """WebRTC signaling and live speaking status endpoint for Telegram-style group voice calls."""
+    code = room_code.upper().strip()
+    room = room_manager.get_room(code)
+    if not room:
+        await websocket.close(code=4004, reason="Room does not exist")
+        return
+
+    await websocket.accept()
+    await room_manager.register_call_socket(code, player_id, nickname, websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            msg_type = data.get("type")
+
+            if msg_type == "signal":
+                target_id = data.get("target_id")
+                signal_data = data.get("signal_data")
+                if target_id and signal_data:
+                    await room_manager.forward_call_signal(code, player_id, target_id, signal_data)
+
+            elif msg_type == "call_status":
+                muted = bool(data.get("muted", False))
+                speaking = bool(data.get("speaking", False))
+                await room_manager.update_call_status(code, player_id, muted, speaking)
+
+    except WebSocketDisconnect:
+        await room_manager.unregister_call_socket(code, player_id)
+    except Exception as e:
+        print(f"Call WS error: {e}")
+        await room_manager.unregister_call_socket(code, player_id)

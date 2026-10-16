@@ -107,6 +107,13 @@ class VoiceChatService {
     this.unsubscribeWs = wsService.subscribe((data) => {
       if (data && data.type === 'voice_broadcast') {
         this.handleIncomingVoice(data);
+      } else if (data && data.type === 'player_speaking_update') {
+        if (data.speaking) {
+          this.activeSpeaker = { id: data.player_id, name: 'Student' };
+        } else if (this.activeSpeaker?.id === data.player_id) {
+          this.activeSpeaker = null;
+        }
+        this.notify();
       }
     });
   }

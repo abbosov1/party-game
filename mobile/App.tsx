@@ -113,6 +113,9 @@ export default function App() {
           gameState={gameState}
           myPlayerId={playerId}
           isHost={isHost}
+          roomCode={roomCode}
+          serverHost={serverHost}
+          serverPort={serverPort}
         />
       )}
     </View>
