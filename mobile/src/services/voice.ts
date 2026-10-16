@@ -1,5 +1,5 @@
-import { Audio } from 'expo-av';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Alert } from 'react-native';
 import { wsService } from './websocket';
 
 export interface VoiceState {
@@ -7,6 +7,7 @@ export interface VoiceState {
   recordingSeconds: number;
   isDeafened: boolean;
   activeSpeaker: { id: string; name: string } | null;
+  isAudioSupported: boolean;
 }
 
 type VoiceListener = (state: VoiceState) => void;
@@ -20,8 +21,51 @@ interface VoiceQueueItem {
   isGhost: boolean;
 }
 
+// Safe, defensive lazy loader for audio engine to avoid bundle-time runtime crash
+let cachedAudioEngine: any = null;
+let hasCheckedEngine = false;
+
+function getAudioEngine(): any {
+  if (hasCheckedEngine) {
+    return cachedAudioEngine;
+  }
+  hasCheckedEngine = true;
+
+  // 1. Try modern expo-audio
+  try {
+    const expoAudio = require('expo-audio');
+    if (expoAudio && (expoAudio.AudioModule || expoAudio.createAudioPlayer)) {
+      cachedAudioEngine = {
+        type: 'expo-audio',
+        ...expoAudio,
+      };
+      return cachedAudioEngine;
+    }
+  } catch (err) {
+    // Native module not linked in this client
+  }
+
+  // 2. Try legacy expo-av
+  try {
+    const expoAv = require('expo-av');
+    if (expoAv && expoAv.Audio) {
+      cachedAudioEngine = {
+        type: 'expo-av',
+        ...expoAv,
+      };
+      return cachedAudioEngine;
+    }
+  } catch (err) {
+    // Native module not linked in this client
+  }
+
+  cachedAudioEngine = null;
+  return null;
+}
+
 class VoiceChatService {
-  private recording: Audio.Recording | null = null;
+  private activeRecorder: any = null;
+  private currentPlayer: any = null;
   private recordingStartTime: number = 0;
   private recordingTimer: NodeJS.Timeout | null = null;
   private isRecording: boolean = false;
@@ -32,7 +76,6 @@ class VoiceChatService {
   
   private playbackQueue: VoiceQueueItem[] = [];
   private isPlaying: boolean = false;
-  private currentSound: Audio.Sound | null = null;
   private unsubscribeWs: (() => void) | null = null;
 
   constructor() {
@@ -40,16 +83,24 @@ class VoiceChatService {
   }
 
   private async init() {
-    try {
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
-      });
-    } catch (e) {
-      console.warn('[Voice] Audio mode init warning:', e);
+    const engine = getAudioEngine();
+    if (engine) {
+      try {
+        if (engine.type === 'expo-audio' && engine.setAudioModeAsync) {
+          await engine.setAudioModeAsync({
+            allowsRecording: true,
+            playsInSilentMode: true,
+          });
+        } else if (engine.type === 'expo-av' && engine.Audio?.setAudioModeAsync) {
+          await engine.Audio.setAudioModeAsync({
+            allowsRecordingIOS: true,
+            playsInSilentModeIOS: true,
+            playThroughEarpieceAndroid: false,
+          });
+        }
+      } catch (e) {
+        console.warn('[Voice] Safe audio init warning:', e);
+      }
     }
 
     // Subscribe to incoming WebSocket voice messages
@@ -68,12 +119,17 @@ class VoiceChatService {
     };
   }
 
+  public isAudioSupported(): boolean {
+    return getAudioEngine() !== null;
+  }
+
   public getState(): VoiceState {
     return {
       isRecording: this.isRecording,
       recordingSeconds: this.recordingSeconds,
       isDeafened: this.isDeafened,
       activeSpeaker: this.activeSpeaker,
+      isAudioSupported: this.isAudioSupported(),
     };
   }
 
@@ -84,10 +140,13 @@ class VoiceChatService {
 
   public toggleDeafen() {
     this.isDeafened = !this.isDeafened;
-    if (this.isDeafened && this.currentSound) {
+    if (this.isDeafened && this.currentPlayer) {
       try {
-        this.currentSound.stopAsync();
-        this.currentSound.unloadAsync();
+        if (typeof this.currentPlayer.stop === 'function') {
+          this.currentPlayer.stop();
+        } else if (typeof this.currentPlayer.stopAsync === 'function') {
+          this.currentPlayer.stopAsync();
+        }
       } catch (e) {}
       this.isPlaying = false;
       this.activeSpeaker = null;
@@ -101,49 +160,74 @@ class VoiceChatService {
       return true;
     }
 
+    const engine = getAudioEngine();
+    if (!engine) {
+      Alert.alert(
+        'Voice Chat Client Note',
+        'Your Expo Go build does not include native microphone modules. All campus party games, live tribunal debates, and secret last words work 100% in chat!'
+      );
+      return false;
+    }
+
     try {
-      const perm = await Audio.requestPermissionsAsync();
-      if (!perm.granted) {
-        console.warn('[Voice] Microphone permission denied');
-        return false;
+      if (engine.type === 'expo-audio') {
+        const { AudioModule, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } = engine;
+        const perm = await requestRecordingPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Microphone Permission', 'Please grant microphone access to talk in voice chat.');
+          return false;
+        }
+
+        try {
+          await setAudioModeAsync({
+            allowsRecording: true,
+            playsInSilentMode: true,
+          });
+        } catch (e) {}
+
+        const recorder = new AudioModule.AudioRecorder(RecordingPresets.LOW_QUALITY);
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        this.activeRecorder = recorder;
+      } else if (engine.type === 'expo-av') {
+        const { Audio } = engine;
+        const perm = await Audio.requestPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Microphone Permission', 'Please grant microphone access to talk in voice chat.');
+          return false;
+        }
+
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: true,
+          playsInSilentModeIOS: true,
+          playThroughEarpieceAndroid: false,
+        });
+
+        const recording = new Audio.Recording();
+        await recording.prepareToRecordAsync({
+          android: {
+            extension: '.m4a',
+            outputFormat: Audio.AndroidOutputFormat.MPEG_4,
+            audioEncoder: Audio.AndroidAudioEncoder.AAC,
+            sampleRate: 22050,
+            numberOfChannels: 1,
+            bitRate: 32000,
+          },
+          ios: {
+            extension: '.m4a',
+            audioQuality: Audio.IOSAudioQuality.LOW,
+            sampleRate: 22050,
+            numberOfChannels: 1,
+            bitRate: 32000,
+            linearPCMBitDepth: 16,
+            linearPCMIsBigEndian: false,
+            linearPCMIsFloat: false,
+          },
+        });
+        await recording.startAsync();
+        this.activeRecorder = recording;
       }
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
-      });
-
-      const recording = new Audio.Recording();
-      await recording.prepareToRecordAsync({
-        android: {
-          extension: '.m4a',
-          outputFormat: Audio.AndroidOutputFormat.MPEG_4,
-          audioEncoder: Audio.AndroidAudioEncoder.AAC,
-          sampleRate: 22050,
-          numberOfChannels: 1,
-          bitRate: 32000,
-        },
-        ios: {
-          extension: '.m4a',
-          audioQuality: Audio.IOSAudioQuality.LOW,
-          sampleRate: 22050,
-          numberOfChannels: 1,
-          bitRate: 32000,
-          linearPCMBitDepth: 16,
-          linearPCMIsBigEndian: false,
-          linearPCMIsFloat: false,
-        },
-        web: {
-          mimeType: 'audio/webm',
-          bitsPerSecond: 32000,
-        },
-      });
-
-      await recording.startAsync();
-      this.recording = recording;
       this.isRecording = true;
       this.recordingSeconds = 0;
       this.recordingStartTime = Date.now();
@@ -161,14 +245,14 @@ class VoiceChatService {
     } catch (err) {
       console.error('[Voice] Failed to start recording:', err);
       this.isRecording = false;
-      this.recording = null;
+      this.activeRecorder = null;
       this.notify();
       return false;
     }
   }
 
   public async stopAndSendRecording(): Promise<void> {
-    if (!this.recording || !this.isRecording) {
+    if (!this.activeRecorder || !this.isRecording) {
       return;
     }
 
@@ -178,15 +262,21 @@ class VoiceChatService {
     }
 
     const durationMs = Date.now() - this.recordingStartTime;
-    const currentRec = this.recording;
-    this.recording = null;
+    const currentRec = this.activeRecorder;
+    this.activeRecorder = null;
     this.isRecording = false;
     this.recordingSeconds = 0;
     this.notify();
 
     try {
-      await currentRec.stopAndUnloadAsync();
-      const uri = currentRec.getURI();
+      let uri: string | null = null;
+      if (typeof currentRec.stopAndUnloadAsync === 'function') {
+        await currentRec.stopAndUnloadAsync();
+        uri = currentRec.getURI();
+      } else if (typeof currentRec.stop === 'function') {
+        await currentRec.stop();
+        uri = currentRec.uri;
+      }
 
       // Ignore accidental quick taps shorter than 350ms
       if (!uri || durationMs < 350) {
@@ -218,22 +308,28 @@ class VoiceChatService {
   }
 
   public async cancelRecording(): Promise<void> {
-    if (!this.recording) return;
+    if (!this.activeRecorder) return;
 
     if (this.recordingTimer) {
       clearInterval(this.recordingTimer);
       this.recordingTimer = null;
     }
 
-    const currentRec = this.recording;
-    this.recording = null;
+    const currentRec = this.activeRecorder;
+    this.activeRecorder = null;
     this.isRecording = false;
     this.recordingSeconds = 0;
     this.notify();
 
     try {
-      await currentRec.stopAndUnloadAsync();
-      const uri = currentRec.getURI();
+      let uri: string | null = null;
+      if (typeof currentRec.stopAndUnloadAsync === 'function') {
+        await currentRec.stopAndUnloadAsync();
+        uri = currentRec.getURI();
+      } else if (typeof currentRec.stop === 'function') {
+        await currentRec.stop();
+        uri = currentRec.uri;
+      }
       if (uri) {
         await FileSystem.deleteAsync(uri, { idempotent: true });
       }
@@ -268,6 +364,15 @@ class VoiceChatService {
       return;
     }
 
+    const engine = getAudioEngine();
+    if (!engine) {
+      this.playbackQueue = [];
+      this.isPlaying = false;
+      this.activeSpeaker = null;
+      this.notify();
+      return;
+    }
+
     this.isPlaying = true;
     const item = this.playbackQueue.shift()!;
     this.activeSpeaker = { id: item.senderId, name: item.senderName };
@@ -280,32 +385,54 @@ class VoiceChatService {
         encoding: FileSystem.EncodingType.Base64,
       });
 
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: tempUri },
-        { shouldPlay: true, volume: 1.0 }
-      );
-      this.currentSound = sound;
+      if (engine.type === 'expo-audio') {
+        const { createAudioPlayer } = engine;
+        const player = createAudioPlayer(tempUri);
+        this.currentPlayer = player;
+        player.play();
 
-      sound.setOnPlaybackStatusUpdate(async (status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          try {
-            await sound.unloadAsync();
-          } catch (e) {}
-          this.currentSound = null;
-          try {
-            await FileSystem.deleteAsync(tempUri, { idempotent: true });
-          } catch (e) {}
+        player.addListener('playbackStatusUpdate', async (status: any) => {
+          if (
+            status.playbackState === 'finished' ||
+            (status.isLoaded && !status.playing && status.currentTime >= (status.duration - 0.2))
+          ) {
+            try {
+              player.release();
+            } catch (e) {}
+            this.currentPlayer = null;
+            try {
+              await FileSystem.deleteAsync(tempUri, { idempotent: true });
+            } catch (e) {}
+            this.processPlaybackQueue();
+          }
+        });
+      } else if (engine.type === 'expo-av') {
+        const { Audio } = engine;
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: tempUri },
+          { shouldPlay: true, volume: 1.0 }
+        );
+        this.currentPlayer = sound;
 
-          // Play next in queue
-          this.processPlaybackQueue();
-        }
-      });
+        sound.setOnPlaybackStatusUpdate(async (status: any) => {
+          if (status.isLoaded && status.didJustFinish) {
+            try {
+              await sound.unloadAsync();
+            } catch (e) {}
+            this.currentPlayer = null;
+            try {
+              await FileSystem.deleteAsync(tempUri, { idempotent: true });
+            } catch (e) {}
+            this.processPlaybackQueue();
+          }
+        });
+      }
     } catch (err) {
       console.error('[Voice] Playback error:', err);
       try {
         await FileSystem.deleteAsync(tempUri, { idempotent: true });
       } catch (e) {}
-      this.currentSound = null;
+      this.currentPlayer = null;
       this.processPlaybackQueue();
     }
   }
