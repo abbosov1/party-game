@@ -1,9 +1,16 @@
 import { NativeModules, Platform } from 'react-native';
 import Constants from 'expo-constants';
 
+export const TUNNEL_BACKEND_HOST = 'promoderation-renato-doctorally.ngrok-free.dev';
+
 export const getAutoServerHost = (): string => {
-  // 1. Try Expo Constants hostUri (e.g. "10.18.8.209:8081" -> "10.18.8.209")
+  // 1. If running in Expo Tunnel mode, automatically point to the backend tunnel!
   const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest?.debuggerHost;
+  if (hostUri && (hostUri.includes('exp.direct') || hostUri.includes('ngrok'))) {
+    return TUNNEL_BACKEND_HOST;
+  }
+
+  // 2. Try Expo Constants hostUri (e.g. "10.18.8.209:8081" -> "10.18.8.209")
   if (hostUri) {
     const ip = hostUri.split(':')[0];
     if (ip && ip !== 'localhost' && ip !== '127.0.0.1') {
@@ -11,7 +18,7 @@ export const getAutoServerHost = (): string => {
     }
   }
 
-  // 2. Try NativeModules scriptURL
+  // 3. Try NativeModules scriptURL
   const scriptURL = NativeModules.SourceCode?.scriptURL;
   if (scriptURL) {
     const match = scriptURL.match(/:\/\/([^:/]+)/);
@@ -20,11 +27,45 @@ export const getAutoServerHost = (): string => {
     }
   }
 
-  // 3. Fallback to active Wi-Fi IP
+  // 4. Fallback to active Wi-Fi IP
   return '10.18.8.209';
 };
 
 export const DEFAULT_PORT = '8001';
+
+export const buildHttpUrl = (serverHost: string, serverPort: string, path: string = ''): string => {
+  let host = (serverHost || '').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const cleanPath = path ? (path.startsWith('/') ? path : `/${path}`) : '';
+
+  if (
+    host.includes('ngrok') ||
+    host.includes('.dev') ||
+    host.includes('.app') ||
+    host.includes('exp.direct') ||
+    serverPort === '443' ||
+    serverPort === ''
+  ) {
+    return `https://${host}${cleanPath}`;
+  }
+  return `http://${host}:${serverPort || '8001'}${cleanPath}`;
+};
+
+export const buildWsUrl = (serverHost: string, serverPort: string, path: string = ''): string => {
+  let host = (serverHost || '').trim().replace(/^wss?:\/\//, '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const cleanPath = path ? (path.startsWith('/') ? path : `/${path}`) : '';
+
+  if (
+    host.includes('ngrok') ||
+    host.includes('.dev') ||
+    host.includes('.app') ||
+    host.includes('exp.direct') ||
+    serverPort === '443' ||
+    serverPort === ''
+  ) {
+    return `wss://${host}${cleanPath}`;
+  }
+  return `ws://${host}:${serverPort || '8001'}${cleanPath}`;
+};
 
 export const AVATAR_COLORS = [
   '#ef4444', // Red

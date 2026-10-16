@@ -14,6 +14,7 @@ import { Avatar } from '../components/Avatar';
 import { VoiceCallBanner } from '../components/VoiceCallBanner';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
+import { buildHttpUrl } from '../constants';
 
 interface LobbyScreenProps {
   lobbyState: LobbyState | null;
@@ -63,9 +64,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleLeaveLobby = async () => {
     try {
       wsService.send({ type: 'leave_room' });
-      await fetch(`http://${serverHost}:${serverPort}/api/rooms/leave`, {
+      await fetch(buildHttpUrl(serverHost, serverPort, '/api/rooms/leave'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': '1',
+        },
         body: JSON.stringify({
           code: lobbyState.room_code,
           player_id: myPlayerId,

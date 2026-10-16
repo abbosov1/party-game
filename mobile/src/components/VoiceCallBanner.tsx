@@ -11,6 +11,7 @@ import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
+import { buildHttpUrl } from '../constants';
 
 interface VoiceCallBannerProps {
   roomCode: string;
@@ -52,7 +53,8 @@ export const VoiceCallBanner: React.FC<VoiceCallBannerProps> = ({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (e) {}
 
-    const callUrl = `http://${serverHost}:${serverPort}/call/${roomCode}?player=${encodeURIComponent(myNickname)}&id=${encodeURIComponent(myPlayerId)}`;
+    const baseCallUrl = buildHttpUrl(serverHost, serverPort, `/call/${roomCode}`);
+    const callUrl = `${baseCallUrl}?player=${encodeURIComponent(myNickname)}&id=${encodeURIComponent(myPlayerId)}`;
 
     try {
       const supported = await Linking.canOpenURL(callUrl);

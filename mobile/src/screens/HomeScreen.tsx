@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
-import { AVATAR_COLORS, DEFAULT_PORT } from '../constants';
+import { AVATAR_COLORS, DEFAULT_PORT, buildHttpUrl } from '../constants';
 import { Avatar } from '../components/Avatar';
 
 interface HomeScreenProps {
@@ -41,13 +41,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
 
-  const getBaseUrl = () => `http://${serverHost}:${serverPort}`;
+  const getBaseUrl = () => buildHttpUrl(serverHost, serverPort);
 
   const fetchWithTimeout = async (url: string, options: any = {}, timeoutMs = 4000) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const mergedHeaders = {
+      'ngrok-skip-browser-warning': '1',
+      ...(options.headers || {}),
+    };
     try {
-      const res = await fetch(url, { ...options, signal: controller.signal });
+      const res = await fetch(url, { ...options, headers: mergedHeaders, signal: controller.signal });
       clearTimeout(timer);
       return res;
     } catch (err: any) {
@@ -207,7 +211,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
             <Text style={styles.settingsHint}>
-              Server Address: http://{serverHost}:{serverPort} (auto-detected)
+              Server Address: {getBaseUrl()} (auto-detected)
             </Text>
           </View>
         )}

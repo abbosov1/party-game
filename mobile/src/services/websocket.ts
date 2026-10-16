@@ -1,3 +1,5 @@
+import { buildWsUrl } from '../constants';
+
 type MessageHandler = (data: any) => void;
 
 class WebSocketService {
@@ -18,7 +20,7 @@ class WebSocketService {
 
     this.roomCode = roomCode;
     this.playerId = playerId;
-    this.serverUrl = `ws://${serverHost}:${serverPort}/ws/${roomCode}/${playerId}`;
+    this.serverUrl = buildWsUrl(serverHost, serverPort, `/ws/${roomCode}/${playerId}`);
     this.isConnecting = true;
 
     try {
