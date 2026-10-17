@@ -53,7 +53,27 @@ class RealtimeVoIPService {
     this.unsubscribeWs = wsService.subscribe((data) => {
       if (!data) return;
 
-      if (data.type === 'player_speaking_update') {
+      if (data.type === 'live_audio_chunk') {
+        const pid = data.sender_id;
+        this.speakingPlayerIds.add(pid);
+        this.activeSpeaker = {
+          id: pid,
+          name: data.sender_name || 'Player',
+          channel: data.channel,
+        };
+        if (this.speakingClearTimers.has(pid)) {
+          clearTimeout(this.speakingClearTimers.get(pid)!);
+        }
+        const timer = setTimeout(() => {
+          this.speakingPlayerIds.delete(pid);
+          if (this.activeSpeaker?.id === pid) {
+            this.activeSpeaker = null;
+          }
+          this.notify();
+        }, 1200);
+        this.speakingClearTimers.set(pid, timer);
+        this.notify();
+      } else if (data.type === 'player_speaking_update') {
         const pid = data.player_id;
         if (data.speaking) {
           this.speakingPlayerIds.add(pid);
@@ -72,7 +92,7 @@ class RealtimeVoIPService {
               this.activeSpeaker = null;
             }
             this.notify();
-          }, 3500);
+          }, 2500);
           this.speakingClearTimers.set(pid, timer);
         } else {
           this.speakingPlayerIds.delete(pid);

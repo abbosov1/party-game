@@ -21,19 +21,15 @@ interface InAppVoIPBridgeProps {
 export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
   roomCode,
   playerId,
-  nickname,
-  peerIds = [],
 }) => {
   const webViewRef = useRef<WebView>(null);
   const isMountedRef = useRef(true);
-  const isEngineReadyRef = useRef(false);
 
-  // 1. Configure iOS/Android hardware audio session & request permissions
+  // 1. Configure iOS/Android hardware audio session for VoIP Calling
   useEffect(() => {
     isMountedRef.current = true;
     const setupAudioSession = async () => {
       try {
-        // MUST set allowsRecording: true on iOS to enable hardware microphone capture
         await setAudioModeAsync({
           allowsRecording: true,
           playsInSilentMode: true,
@@ -44,7 +40,7 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         const current = await getRecordingPermissionsAsync();
         if (!current.granted) {
           const res = await requestRecordingPermissionsAsync();
-          console.log('[VoIP Bridge] Mic permission result:', res.granted);
+          console.log('[VoIP Bridge] Mic permission granted:', res.granted);
         }
       } catch (err) {
         console.warn('[VoIP Bridge] Audio session setup error:', err);
@@ -58,7 +54,7 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
     };
   }, []);
 
-  // 2. Send commands to WebView WebRTC engine
+  // 2. Dispatch commands (mute, volume, channel) to WebView
   const sendCommandToBridge = useCallback((cmd: any) => {
     if (!webViewRef.current) return;
     try {
@@ -78,15 +74,15 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
     };
   }, [sendCommandToBridge]);
 
-  // 4. Listen to incoming WebRTC signals from game WebSocket and forward to WebView
+  // 4. Listen to incoming live audio chunks from game WebSocket and forward to WebView for playback
   useEffect(() => {
     const unsubscribe = wsService.subscribe((data) => {
       if (!data) return;
-      if (data.type === 'webrtc_signal') {
-        const fromId = data.from_id;
-        const signal = data.signal;
-        if (fromId && signal && webViewRef.current) {
-          const js = `if (window.handleNativeSignal) { window.handleNativeSignal(${JSON.stringify(fromId)}, ${JSON.stringify(signal)}); } true;`;
+      if (data.type === 'live_audio_chunk') {
+        const senderId = data.sender_id;
+        const chunk = data.chunk;
+        if (senderId && chunk && webViewRef.current) {
+          const js = `if (window.playRemoteChunk) { window.playRemoteChunk("${senderId}", "${chunk}"); } true;`;
           webViewRef.current.injectJavaScript(js);
         }
       }
@@ -97,45 +93,33 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
     };
   }, []);
 
-  // 5. Synchronize room peers whenever player list changes
-  useEffect(() => {
-    if (!webViewRef.current || !isEngineReadyRef.current) return;
-    const js = `if (window.syncPeers) { window.syncPeers(${JSON.stringify(peerIds)}); } true;`;
-    webViewRef.current.injectJavaScript(js);
-  }, [peerIds]);
-
-  // 6. Handle messages posted from inside the WebView
+  // 5. Handle messages from WebView audio engine
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'voip_ready') {
-        console.log('[VoIP Bridge] WebRTC Live Voice Engine READY!');
-        isEngineReadyRef.current = true;
-        // Sync current room peers immediately
-        const js = `if (window.syncPeers) { window.syncPeers(${JSON.stringify(peerIds)}); } true;`;
-        webViewRef.current?.injectJavaScript(js);
-      } else if (data.type === 'signal') {
-        // Send WebRTC signal (SDP Offer/Answer or ICE Candidate) via game WebSocket
+        console.log('[VoIP Bridge] Real-Time Streaming Audio Engine READY!');
+      } else if (data.type === 'audio_chunk') {
+        // Broadcast live voice chunk to all other players in the room
         wsService.send({
-          type: 'webrtc_signal',
-          target_id: data.target_id,
-          signal: data.signal,
+          type: 'live_audio_chunk',
+          chunk: data.chunk,
+          channel: voiceService.getState().channel,
         });
       } else if (data.type === 'speaking') {
         voiceService.handleLocalSpeakingChange(!!data.speaking);
-        // Broadcast speaking update to all players
         wsService.send({
           type: 'voice_speaking',
           speaking: !!data.speaking,
           channel: voiceService.getState().channel,
         });
       } else if (data.type === 'log') {
-        console.log('[VoIP Bridge Log]:', data.message);
+        console.log('[VoIP Bridge]:', data.message);
       } else if (data.type === 'voip_error') {
         console.warn('[VoIP Bridge Error]:', data.error);
       }
     } catch (err) {
-      console.warn('[VoIP Bridge] Message parse error:', event.nativeEvent.data);
+      console.warn('[VoIP Bridge] Parse error:', event.nativeEvent.data);
     }
   };
 
@@ -143,14 +127,14 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
     return null;
   }
 
-  // Pure WebRTC Voice Mesh running silently in local origin
+  // HTML Web Audio Live VoIP Engine
   const voipHtml = `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoIP Bridge</title>
+  <title>VoIP Audio Engine</title>
 </head>
 <body>
   <div id="status">VoIP Active</div>
@@ -158,16 +142,18 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
   <script>
     (function() {
       var myId = "${playerId}";
-      var peers = {}; // peerId -> { pc, audioElem, gainNode }
-      var localStream = null;
       var audioCtx = null;
-      var analyser = null;
+      var localStream = null;
+      var processor = null;
+      var peerGains = {};
+      var peerPlayTimes = {};
 
-      var micMuted = false; // Open Mic by default!
+      var micMuted = false;
       var speakerMuted = false;
       var localMutedMap = {};
       var volumeMap = {};
       var isSpeakingLocal = false;
+      var silenceGrace = 0;
 
       function postToRN(data) {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -179,65 +165,129 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         postToRN({ type: 'log', message: msg });
       }
 
-      var rtcConfig = {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-          { urls: 'stun:stun2.l.google.com:19302' },
-          { urls: 'stun:stun3.l.google.com:19302' },
-          { urls: 'stun:stun4.l.google.com:19302' }
-        ],
-        iceCandidatePoolSize: 6
-      };
-
-      // 1. Setup AudioContext and VAD (Voice Activity Detection)
-      function setupAudioEngine(stream) {
-        try {
+      function getOrCreateAudioContext() {
+        if (!audioCtx) {
           var AudioCtxClass = window.AudioContext || window.webkitAudioContext;
           if (AudioCtxClass) {
             audioCtx = new AudioCtxClass();
-            var source = audioCtx.createMediaStreamSource(stream);
-            analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-
-            var dataArr = new Uint8Array(analyser.frequencyBinCount);
-            setInterval(function() {
-              if (audioCtx && audioCtx.state === 'suspended') {
-                audioCtx.resume();
-              }
-              if (!analyser || micMuted) {
-                if (isSpeakingLocal) {
-                  isSpeakingLocal = false;
-                  postToRN({ type: 'speaking', speaking: false });
-                }
-                return;
-              }
-
-              analyser.getByteFrequencyData(dataArr);
-              var sum = 0;
-              for (var i = 0; i < dataArr.length; i++) {
-                sum += dataArr[i];
-              }
-              var avg = sum / dataArr.length;
-              var speakingNow = avg > 14;
-              if (speakingNow !== isSpeakingLocal) {
-                isSpeakingLocal = speakingNow;
-                postToRN({ type: 'speaking', speaking: speakingNow });
-              }
-            }, 120);
           }
-        } catch (e) {
-          log('VAD setup warning: ' + e.message);
         }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return audioCtx;
       }
 
-      // 2. Capture Microphone
-      function initMic() {
+      // Linear downsample from inputSampleRate to 16000Hz
+      function downsampleBuffer(buffer, inputSampleRate, outputSampleRate) {
+        if (outputSampleRate === inputSampleRate) {
+          return buffer;
+        }
+        var sampleRateRatio = inputSampleRate / outputSampleRate;
+        var newLength = Math.round(buffer.length / sampleRateRatio);
+        var result = new Float32Array(newLength);
+        var offsetResult = 0;
+        var offsetBuffer = 0;
+        while (offsetResult < result.length) {
+          var nextOffsetBuffer = Math.round((offsetResult + 1) * sampleRateRatio);
+          var accum = 0, count = 0;
+          for (var i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+            accum += buffer[i];
+            count++;
+          }
+          result[offsetResult] = count > 0 ? (accum / count) : 0;
+          offsetResult++;
+          offsetBuffer = nextOffsetBuffer;
+        }
+        return result;
+      }
+
+      function floatTo16BitPCM(input) {
+        var output = new Int16Array(input.length);
+        for (var i = 0; i < input.length; i++) {
+          var s = Math.max(-1, Math.min(1, input[i]));
+          output[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        return output;
+      }
+
+      function int16ToBase64(int16Array) {
+        var bytes = new Uint8Array(int16Array.buffer);
+        var binary = '';
+        var len = bytes.byteLength;
+        for (var i = 0; i < len; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        return window.btoa(binary);
+      }
+
+      function base64ToInt16(base64) {
+        var binary = window.atob(base64);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new Int16Array(bytes.buffer);
+      }
+
+      function getOrCreatePeerGain(peerId) {
+        var ctx = getOrCreateAudioContext();
+        if (!peerGains[peerId]) {
+          var gain = ctx.createGain();
+          peerGains[peerId] = gain;
+        }
+        var vol = (typeof volumeMap[peerId] === 'number') ? volumeMap[peerId] : 1.0;
+        if (speakerMuted || localMutedMap[peerId]) {
+          vol = 0;
+        }
+        peerGains[peerId].gain.setValueAtTime(vol, ctx.currentTime);
+        return peerGains[peerId];
+      }
+
+      // ================= PLAY REMOTE AUDIO CHUNK =================
+      window.playRemoteChunk = function(senderId, base64Chunk) {
+        if (!base64Chunk || speakerMuted || localMutedMap[senderId]) return;
+
+        var ctx = getOrCreateAudioContext();
+        if (!ctx) return;
+
+        try {
+          var int16 = base64ToInt16(base64Chunk);
+          var float32 = new Float32Array(int16.length);
+          for (var i = 0; i < int16.length; i++) {
+            float32[i] = int16[i] / 32768.0;
+          }
+
+          var audioBuf = ctx.createBuffer(1, float32.length, 16000);
+          audioBuf.getChannelData(0).set(float32);
+
+          var src = ctx.createBufferSource();
+          src.buffer = audioBuf;
+
+          var gain = getOrCreatePeerGain(senderId);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+
+          var now = ctx.currentTime;
+          var nextTime = peerPlayTimes[senderId] || now;
+          if (nextTime < now || (nextTime - now) > 0.4) {
+            nextTime = now;
+          }
+          src.start(nextTime);
+          peerPlayTimes[senderId] = nextTime + audioBuf.duration;
+        } catch (e) {
+          log('Playback error: ' + e.message);
+        }
+      };
+
+      // ================= MICROPHONE CAPTURE & STREAMING =================
+      function initMicrophone() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           postToRN({ type: 'voip_error', error: 'getUserMedia not supported' });
           return;
         }
+
+        var ctx = getOrCreateAudioContext();
 
         navigator.mediaDevices.getUserMedia({
           audio: {
@@ -249,21 +299,94 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         })
         .then(function(stream) {
           localStream = stream;
-          localStream.getAudioTracks().forEach(function(t) {
-            t.enabled = !micMuted;
-          });
-          setupAudioEngine(stream);
+          var source = ctx.createMediaStreamSource(stream);
+
+          // ScriptProcessorNode with bufferSize=2048 (~128ms per chunk)
+          processor = ctx.createScriptProcessor(2048, 1, 1);
+
+          processor.onaudioprocess = function(e) {
+            if (micMuted) {
+              if (isSpeakingLocal) {
+                isSpeakingLocal = false;
+                postToRN({ type: 'speaking', speaking: false });
+              }
+              return;
+            }
+
+            var input = e.inputBuffer.getChannelData(0);
+
+            // Compute Root Mean Square (RMS) for Voice Activity Detection
+            var sum = 0;
+            for (var i = 0; i < input.length; i++) {
+              sum += input[i] * input[i];
+            }
+            var rms = Math.sqrt(sum / input.length);
+            var isVoice = rms > 0.012; // Human speech sensitivity threshold
+
+            if (isVoice !== isSpeakingLocal) {
+              isSpeakingLocal = isVoice;
+              postToRN({ type: 'speaking', speaking: isVoice });
+            }
+
+            if (isVoice || silenceGrace > 0) {
+              if (!isVoice) {
+                silenceGrace--;
+              } else {
+                silenceGrace = 3; // Keep transmitting for 3 extra buffers to avoid abrupt word clipping
+              }
+
+              // Downsample to 16kHz for crystal-clear low-bandwidth streaming
+              var downsampled = downsampleBuffer(input, ctx.sampleRate, 16000);
+              var pcm16 = floatTo16BitPCM(downsampled);
+              var b64 = int16ToBase64(pcm16);
+
+              postToRN({
+                type: 'audio_chunk',
+                chunk: b64
+              });
+            }
+          };
+
+          // Route source through processor, and connect processor to muted gain node
+          // (Required by WebKit to keep ScriptProcessor running without local echo)
+          var muteGain = ctx.createGain();
+          muteGain.gain.value = 0;
+          source.connect(processor);
+          processor.connect(muteGain);
+          muteGain.connect(ctx.destination);
+
           postToRN({ type: 'voip_ready' });
         })
         .catch(function(err) {
-          log('getUserMedia standard error: ' + err.message + '. Retrying generic audio...');
+          log('getUserMedia error: ' + err.message + '. Retrying generic audio...');
           navigator.mediaDevices.getUserMedia({ audio: true, video: false })
             .then(function(stream) {
               localStream = stream;
-              localStream.getAudioTracks().forEach(function(t) {
-                t.enabled = !micMuted;
-              });
-              setupAudioEngine(stream);
+              var source = ctx.createMediaStreamSource(stream);
+              processor = ctx.createScriptProcessor(2048, 1, 1);
+              processor.onaudioprocess = function(e) {
+                if (micMuted) return;
+                var input = e.inputBuffer.getChannelData(0);
+                var sum = 0;
+                for (var i = 0; i < input.length; i++) sum += input[i] * input[i];
+                var rms = Math.sqrt(sum / input.length);
+                var isVoice = rms > 0.012;
+                if (isVoice !== isSpeakingLocal) {
+                  isSpeakingLocal = isVoice;
+                  postToRN({ type: 'speaking', speaking: isVoice });
+                }
+                if (isVoice || silenceGrace > 0) {
+                  if (!isVoice) silenceGrace--; else silenceGrace = 3;
+                  var downsampled = downsampleBuffer(input, ctx.sampleRate, 16000);
+                  var pcm16 = floatTo16BitPCM(downsampled);
+                  postToRN({ type: 'audio_chunk', chunk: int16ToBase64(pcm16) });
+                }
+              };
+              var muteGain = ctx.createGain();
+              muteGain.gain.value = 0;
+              source.connect(processor);
+              processor.connect(muteGain);
+              muteGain.connect(ctx.destination);
               postToRN({ type: 'voip_ready' });
             })
             .catch(function(e2) {
@@ -272,188 +395,11 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         });
       }
 
-      // 3. Create or Retrieve Peer Connection
-      function createPeer(targetId, isInitiator) {
-        if (peers[targetId]) {
-          return peers[targetId].pc;
-        }
-
-        var pc = new RTCPeerConnection(rtcConfig);
-
-        // Add local mic audio tracks
-        if (localStream) {
-          localStream.getAudioTracks().forEach(function(track) {
-            pc.addTrack(track, localStream);
-          });
-        }
-
-        // On ICE Candidate generated locally
-        pc.onicecandidate = function(event) {
-          if (event.candidate) {
-            postToRN({
-              type: 'signal',
-              target_id: targetId,
-              signal: { candidate: event.candidate }
-            });
-          }
-        };
-
-        // On receiving remote live audio stream
-        pc.ontrack = function(event) {
-          log('Received remote live audio from ' + targetId);
-          var stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
-
-          // Route to HTML5 audio element
-          var audio = document.getElementById('audio_' + targetId);
-          if (!audio) {
-            audio = document.createElement('audio');
-            audio.id = 'audio_' + targetId;
-            audio.autoplay = true;
-            audio.playsInline = true;
-            audio.setAttribute('playsinline', '');
-            audio.setAttribute('webkit-playsinline', '');
-            audio.setAttribute('autoplay', '');
-            document.body.appendChild(audio);
-          }
-          audio.srcObject = stream;
-          audio.muted = speakerMuted || !!localMutedMap[targetId];
-          audio.volume = (typeof volumeMap[targetId] === 'number') ? volumeMap[targetId] : 1.0;
-          var p = audio.play();
-          if (p && p.catch) {
-            p.catch(function(e) { log('Audio play error: ' + e.message); });
-          }
-
-          // Also route via WebAudio Destination
-          try {
-            if (audioCtx) {
-              var srcNode = audioCtx.createMediaStreamSource(stream);
-              var gainNode = audioCtx.createGain();
-              gainNode.gain.value = (speakerMuted || !!localMutedMap[targetId]) ? 0 : ((typeof volumeMap[targetId] === 'number') ? volumeMap[targetId] : 1.0);
-              srcNode.connect(gainNode);
-              gainNode.connect(audioCtx.destination);
-              if (peers[targetId]) {
-                peers[targetId].gainNode = gainNode;
-              }
-            }
-          } catch (we) {
-            log('WebAudio routing note: ' + we.message);
-          }
-
-          if (peers[targetId]) {
-            peers[targetId].audioElem = audio;
-          }
-        };
-
-        peers[targetId] = { pc: pc, audioElem: null, gainNode: null };
-
-        if (isInitiator) {
-          pc.createOffer({ offerToReceiveAudio: true })
-            .then(function(offer) {
-              return pc.setLocalDescription(offer);
-            })
-            .then(function() {
-              postToRN({
-                type: 'signal',
-                target_id: targetId,
-                signal: { sdp: pc.localDescription }
-              });
-            })
-            .catch(function(err) {
-              log('createOffer error: ' + err.message);
-            });
-        }
-
-        return pc;
-      }
-
-      function removePeer(peerId) {
-        var p = peers[peerId];
-        if (p) {
-          try { p.pc.close(); } catch(e) {}
-          if (p.audioElem) {
-            try {
-              p.audioElem.pause();
-              p.audioElem.srcObject = null;
-              p.audioElem.remove();
-            } catch(e) {}
-          }
-          delete peers[peerId];
-          log('Removed peer: ' + peerId);
-        }
-      }
-
-      // 4. Synchronize Peers (Deterministic Tie-Breaker)
-      window.syncPeers = function(peerList) {
-        if (!peerList || !Array.isArray(peerList)) return;
-
-        var currentSet = {};
-        peerList.forEach(function(pid) { currentSet[pid] = true; });
-
-        // Remove disconnected peers
-        Object.keys(peers).forEach(function(existingId) {
-          if (!currentSet[existingId]) {
-            removePeer(existingId);
-          }
-        });
-
-        // Connect to new peers
-        peerList.forEach(function(targetId) {
-          if (targetId === myId) return;
-          if (!peers[targetId]) {
-            var isInitiator = myId < targetId;
-            log('Initiating connection to peer: ' + targetId + ' (isInitiator=' + isInitiator + ')');
-            createPeer(targetId, isInitiator);
-          }
-        });
-      };
-
-      // 5. Handle Incoming Signal from Peer via React Native WebSocket
-      window.handleNativeSignal = function(fromId, signal) {
-        if (!fromId || !signal) return;
-        var isInitiator = myId < fromId;
-        var pc = peers[fromId] ? peers[fromId].pc : createPeer(fromId, isInitiator);
-
-        if (signal.sdp) {
-          var desc = new RTCSessionDescription(signal.sdp);
-          pc.setRemoteDescription(desc)
-            .then(function() {
-              if (desc.type === 'offer') {
-                return pc.createAnswer();
-              }
-            })
-            .then(function(answer) {
-              if (answer) {
-                return pc.setLocalDescription(answer).then(function() {
-                  postToRN({
-                    type: 'signal',
-                    target_id: fromId,
-                    signal: { sdp: pc.localDescription }
-                  });
-                });
-              }
-            })
-            .catch(function(err) {
-              log('SDP signal error: ' + err.message);
-            });
-        } else if (signal.candidate) {
-          try {
-            pc.addIceCandidate(new RTCIceCandidate(signal.candidate))
-              .catch(function(err) {
-                log('addIceCandidate note: ' + err.message);
-              });
-          } catch(e) {
-            log('Candidate note: ' + e.message);
-          }
-        }
-      };
-
-      // 6. Native Audio Control Commands
+      // ================= NATIVE COMMAND HANDLER =================
       window.handleNativeCommand = function(cmd) {
         if (!cmd || !cmd.type) return;
 
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume();
-        }
+        var ctx = getOrCreateAudioContext();
 
         if (cmd.type === 'set_mic_muted') {
           micMuted = !!cmd.muted;
@@ -469,43 +415,40 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
           log('Mic mute set: ' + micMuted);
         } else if (cmd.type === 'set_speaker_muted') {
           speakerMuted = !!cmd.muted;
-          Object.keys(peers).forEach(function(pid) {
-            var item = peers[pid];
-            if (item.audioElem) {
-              item.audioElem.muted = speakerMuted || !!localMutedMap[pid];
-            }
-            if (item.gainNode) {
-              item.gainNode.gain.value = (speakerMuted || !!localMutedMap[pid]) ? 0 : ((typeof volumeMap[pid] === 'number') ? volumeMap[pid] : 1.0);
+          Object.keys(peerGains).forEach(function(pid) {
+            var g = peerGains[pid];
+            if (g) {
+              g.gain.setValueAtTime((speakerMuted || !!localMutedMap[pid]) ? 0 : ((typeof volumeMap[pid] === 'number') ? volumeMap[pid] : 1.0), ctx.currentTime);
             }
           });
           log('Speaker mute set: ' + speakerMuted);
         } else if (cmd.type === 'mute_player') {
           localMutedMap[cmd.playerId] = !!cmd.muted;
-          var p = peers[cmd.playerId];
-          if (p) {
-            if (p.audioElem) {
-              p.audioElem.muted = speakerMuted || !!localMutedMap[cmd.playerId];
-            }
-            if (p.gainNode) {
-              p.gainNode.gain.value = (speakerMuted || !!localMutedMap[cmd.playerId]) ? 0 : ((typeof volumeMap[cmd.playerId] === 'number') ? volumeMap[cmd.playerId] : 1.0);
-            }
+          var g2 = peerGains[cmd.playerId];
+          if (g2) {
+            g2.gain.setValueAtTime((speakerMuted || !!localMutedMap[cmd.playerId]) ? 0 : ((typeof volumeMap[cmd.playerId] === 'number') ? volumeMap[cmd.playerId] : 1.0), ctx.currentTime);
           }
           log('Player ' + cmd.playerId + ' muted: ' + !!cmd.muted);
         } else if (cmd.type === 'set_player_volume') {
           volumeMap[cmd.playerId] = cmd.volume;
-          var p2 = peers[cmd.playerId];
-          if (p2) {
+          var g3 = peerGains[cmd.playerId];
+          if (g3) {
             var vol = Math.max(0, Math.min(1.0, cmd.volume));
-            if (p2.audioElem) p2.audioElem.volume = vol;
-            if (p2.gainNode) p2.gainNode.gain.value = (speakerMuted || !!localMutedMap[cmd.playerId]) ? 0 : vol;
+            g3.gain.setValueAtTime((speakerMuted || !!localMutedMap[cmd.playerId]) ? 0 : vol, ctx.currentTime);
           }
         }
       };
 
-      // Start engine
-      window.addEventListener('load', initMic);
+      // Periodic check to keep AudioContext active on iOS
+      setInterval(function() {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      }, 1000);
+
+      window.addEventListener('load', initMicrophone);
       if (document.readyState === 'complete') {
-        initMic();
+        initMicrophone();
       }
     })();
   </script>
