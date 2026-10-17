@@ -51,33 +51,36 @@ def read_root():
 
 @app.post("/api/auth/google")
 async def google_login(req: GoogleLoginRequest):
-    google_id = req.google_id
-    email = req.email
-    suggested = req.suggested_username
+    try:
+        google_id = req.google_id
+        email = req.email
+        suggested = req.suggested_username
 
-    if req.token:
-        verified = await verify_google_token(req.token)
-        if verified:
-            google_id = verified.get("google_id") or google_id
-            email = verified.get("email") or email
-            if not suggested:
-                suggested = verified.get("name")
+        if req.token:
+            verified = await verify_google_token(req.token)
+            if verified:
+                google_id = verified.get("google_id") or google_id
+                email = verified.get("email") or email
+                if not suggested:
+                    suggested = verified.get("name")
+            else:
+                raise HTTPException(status_code=400, detail="Google token verification failed. Please sign in again.")
 
-    if not email:
-        if not google_id:
-            google_id = f"demo_g_{uuid.uuid4().hex[:8]}"
-        email = f"{suggested or 'student'}_{google_id[:6]}@campus.edu"
+        if not email and not google_id:
+            raise HTTPException(status_code=400, detail="Google authentication did not provide an email or account ID.")
 
-    if not google_id:
-        google_id = f"g_{uuid.uuid4().hex[:12]}"
-
-    user = get_or_create_google_user(
-        google_id=google_id,
-        email=email,
-        suggested_username=suggested,
-        avatar_color=req.avatar_color or "#6366f1"
-    )
-    return {"status": "ok", "user": user}
+        user = get_or_create_google_user(
+            google_id=google_id,
+            email=email,
+            suggested_username=suggested,
+            avatar_color=req.avatar_color or "#6366f1"
+        )
+        return {"status": "ok", "user": user}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error in google_login: {e}")
+        raise HTTPException(status_code=400, detail=f"Authentication error: {str(e)}")
 
 @app.get("/api/users/{user_id}")
 def get_user_profile(user_id: str):

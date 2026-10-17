@@ -9,8 +9,10 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "party_game.d
 USERNAME_REGEX = re.compile(r"^[a-zA-Z0-9_]{3,24}$")
 
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=30000;")
     return conn
 
 def init_db():
@@ -60,6 +62,12 @@ def init_db():
     conn.commit()
     conn.close()
 
+# Ensure DB is initialized at import time
+try:
+    init_db()
+except Exception as _e:
+    print(f"init_db notice: {_e}")
+
 def validate_username(username: str) -> Tuple[bool, str]:
     if not username:
         return False, "Username cannot be empty."
@@ -101,6 +109,8 @@ def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 def get_user_by_google_id(google_id: str) -> Optional[Dict[str, Any]]:
+    if not google_id:
+        return None
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users WHERE google_id = ?", (google_id,))
@@ -109,6 +119,8 @@ def get_user_by_google_id(google_id: str) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    if not email:
+        return None
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (email.strip(),))
@@ -117,6 +129,8 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
+    if not username:
+        return None
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (username.strip(),))
@@ -130,19 +144,31 @@ def get_or_create_google_user(
     suggested_username: Optional[str] = None,
     avatar_color: str = "#6366f1"
 ) -> Dict[str, Any]:
-    existing = get_user_by_google_id(google_id)
-    if existing:
-        return existing
+    google_id = (google_id or "").strip()
+    email = (email or "").lower().strip()
 
-    existing_email = get_user_by_email(email)
-    if existing_email:
-        # Link google_id
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("UPDATE users SET google_id = ?, updated_at = ? WHERE id = ?", (google_id, time.time(), existing_email["id"]))
-        conn.commit()
-        conn.close()
-        return get_user_by_id(existing_email["id"])
+    if not google_id and not email:
+        raise ValueError("Either google_id or email must be provided.")
+
+    if google_id:
+        existing = get_user_by_google_id(google_id)
+        if existing:
+            return existing
+
+    if email:
+        existing_email = get_user_by_email(email)
+        if existing_email:
+            if google_id and existing_email.get("google_id") != google_id:
+                conn = get_connection()
+                cursor = conn.cursor()
+                try:
+                    cursor.execute("UPDATE users SET google_id = ?, updated_at = ? WHERE id = ?", (google_id, time.time(), existing_email["id"]))
+                    conn.commit()
+                except Exception as update_err:
+                    print(f"Notice updating google_id: {update_err}")
+                finally:
+                    conn.close()
+            return get_user_by_id(existing_email["id"])
 
     # Create new user
     import uuid
@@ -152,12 +178,17 @@ def get_or_create_google_user(
     base = suggested_username or (email.split("@")[0] if "@" in email else "student")
     final_username = generate_unique_username(base)
 
+    if not google_id:
+        google_id = f"g_{uuid.uuid4().hex[:12]}"
+    if not email:
+        email = f"{final_username}@gmail.com"
+
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
     INSERT INTO users (id, google_id, email, username, university, faculty, course, bio, avatar_color, created_at, updated_at)
     VALUES (?, ?, ?, ?, '', '', '', '', ?, ?, ?)
-    """, (user_id, google_id, email.lower().strip(), final_username, avatar_color, now, now))
+    """, (user_id, google_id, email, final_username, avatar_color or "#6366f1", now, now))
     conn.commit()
     conn.close()
 

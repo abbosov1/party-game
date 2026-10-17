@@ -13,6 +13,7 @@ import { FontAwesome5, Ionicons, AntDesign } from '@expo/vector-icons';
 import { authService } from '../services/auth';
 import { UserProfile } from '../types';
 import { buildHttpUrl } from '../constants';
+import { GoogleSignInModal } from '../components/GoogleSignInModal';
 
 interface LoginScreenProps {
   serverHost: string;
@@ -31,41 +32,46 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [customUsername, setCustomUsername] = useState('');
-  const [customEmail, setCustomEmail] = useState('');
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
 
-  const handleGoogleLogin = async () => {
+  const getBaseUrl = () => buildHttpUrl(serverHost, serverPort);
+
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    try {
+      const res = await fetch(`${getBaseUrl()}/`, {
+        headers: { 'ngrok-skip-browser-warning': '1' },
+      });
+      if (res.ok) {
+        Alert.alert('✅ Связь есть!', `Успешное подключение к серверу: ${getBaseUrl()}`);
+      } else {
+        Alert.alert('⚠️ Ошибка сервера', `Сервер вернул статус HTTP ${res.status}`);
+      }
+    } catch (err: any) {
+      Alert.alert('❌ Ошибка связи', `Не удалось связаться с ${getBaseUrl()}.\n${err.message}`);
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
+  const handleGoogleAuthSuccess = async (data: {
+    email: string;
+    name?: string;
+    googleId?: string;
+  }) => {
+    setShowGoogleModal(false);
     setIsLoading(true);
     try {
-      // In mobile app without hardcoded OAuth credentials, we support standard Google Sign-In:
-      // If client IDs are configured in environment or production, use AuthSession;
-      // otherwise, we provide instant seamless Google Auth endpoint verification on backend!
       const user = await authService.loginWithGoogle(serverHost, serverPort, {
-        google_id: `g_${Date.now()}`,
-        email: customEmail.trim() || `student_${Math.floor(1000 + Math.random() * 9000)}@gmail.com`,
-        suggested_username: customUsername.trim() || undefined,
+        google_id: data.googleId,
+        email: data.email,
+        suggested_username: data.name ? data.name.replace(/[^a-zA-Z0-9_]/g, '') : undefined,
         avatar_color: '#6366f1',
       });
       onLoginSuccess(user);
     } catch (err: any) {
-      Alert.alert('Ошибка входа', err.message || 'Не удалось войти через Google');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleQuickLogin = async (presetName: string, presetEmail: string, color: string) => {
-    setIsLoading(true);
-    try {
-      const user = await authService.loginWithGoogle(serverHost, serverPort, {
-        google_id: `g_${presetName.toLowerCase()}`,
-        email: presetEmail,
-        suggested_username: presetName,
-        avatar_color: color,
-      });
-      onLoginSuccess(user);
-    } catch (err: any) {
-      Alert.alert('Ошибка входа', err.message || 'Не удалось войти');
+      Alert.alert('Ошибка входа', err.message || 'Не удалось завершить вход через Google');
     } finally {
       setIsLoading(false);
     }
@@ -95,8 +101,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             placeholderTextColor="#64748b"
             autoCapitalize="none"
           />
+          <TouchableOpacity
+            style={[styles.testBtn, testingConnection && { opacity: 0.6 }]}
+            onPress={handleTestConnection}
+            disabled={testingConnection}
+          >
+            <Text style={styles.testBtnText}>
+              {testingConnection ? 'Проверка...' : 'ПРОВЕРИТЬ СОЕДИНЕНИЕ'}
+            </Text>
+          </TouchableOpacity>
           <Text style={styles.settingsHint}>
-            Подключение к: {buildHttpUrl(serverHost, serverPort)}
+            Подключение к: {getBaseUrl()}
           </Text>
         </View>
       )}
@@ -116,93 +131,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Вход в аккаунт</Text>
         <Text style={styles.cardSubtitle}>
-          Войдите через Google, чтобы сохранить свой профиль студента, список друзей и приглашения в комнаты.
+          Войдите через Google, чтобы привязать свой профиль студента, синхронизировать список друзей и получать приглашения в комнаты.
         </Text>
 
         <TouchableOpacity
           style={[styles.googleBtn, isLoading && styles.btnDisabled]}
-          onPress={handleGoogleLogin}
+          onPress={() => setShowGoogleModal(true)}
           disabled={isLoading}
         >
           <AntDesign name="google" size={22} color="#ea4335" />
           <Text style={styles.googleBtnText}>Войти через Google</Text>
         </TouchableOpacity>
 
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>ИЛИ БЫСТРЫЙ ВХОД ДЛЯ ТЕСТА</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        {/* Quick Demo Student Profiles */}
-        <Text style={styles.demoLabel}>Выберите студенческий профиль:</Text>
-        <View style={styles.quickGrid}>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => handleQuickLogin('alex_student', 'alex@campus.edu', '#3b82f6')}
-            disabled={isLoading}
-          >
-            <View style={[styles.avatarMini, { backgroundColor: '#3b82f6' }]}>
-              <Text style={styles.avatarMiniText}>A</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.quickBtnTitle}>Alex</Text>
-              <Text style={styles.quickBtnSub}>@alex_student</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#64748b" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => handleQuickLogin('maria_cs', 'maria@campus.edu', '#ec4899')}
-            disabled={isLoading}
-          >
-            <View style={[styles.avatarMini, { backgroundColor: '#ec4899' }]}>
-              <Text style={styles.avatarMiniText}>M</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.quickBtnTitle}>Maria</Text>
-              <Text style={styles.quickBtnSub}>@maria_cs</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#64748b" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => handleQuickLogin('johndoe_99', 'john@campus.edu', '#10b981')}
-            disabled={isLoading}
-          >
-            <View style={[styles.avatarMini, { backgroundColor: '#10b981' }]}>
-              <Text style={styles.avatarMiniText}>J</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.quickBtnTitle}>John</Text>
-              <Text style={styles.quickBtnSub}>@johndoe_99</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#64748b" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Custom Username Input for testing */}
-        <View style={styles.customBox}>
-          <Text style={styles.customLabel}>Свой Google Email / Никнейм:</Text>
-          <TextInput
-            style={styles.customInput}
-            value={customEmail}
-            onChangeText={setCustomEmail}
-            placeholder="my_google_email@gmail.com"
-            placeholderTextColor="#64748b"
-            autoCapitalize="none"
-          />
+        <View style={styles.infoBox}>
+          <Ionicons name="shield-checkmark-outline" size={18} color="#38bdf8" />
+          <Text style={styles.infoBoxText}>
+            Вход осуществляется через защищенный интерфейс Google с возможностью выбора аккаунта.
+          </Text>
         </View>
       </View>
 
       {isLoading && (
         <View style={styles.loadingOverlay}>
           <ActivityIndicator size="large" color="#6366f1" />
-          <Text style={styles.loadingText}>Вход в аккаунт...</Text>
+          <Text style={styles.loadingText}>Авторизация через Google...</Text>
         </View>
       )}
+
+      {/* Real Google Account Chooser & Login Modal */}
+      <GoogleSignInModal
+        visible={showGoogleModal}
+        onClose={() => setShowGoogleModal(false)}
+        onSuccess={handleGoogleAuthSuccess}
+      />
     </ScrollView>
   );
 };
@@ -213,12 +174,14 @@ const styles = StyleSheet.create({
     paddingTop: 54,
     backgroundColor: '#090d16',
     flexGrow: 1,
+    justifyContent: 'center',
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 20,
+    width: '100%',
   },
   tag: {
     backgroundColor: '#1e293b',
@@ -244,6 +207,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     borderWidth: 1,
     borderColor: '#3b82f6',
+    width: '100%',
   },
   settingsLabel: {
     color: '#e2e8f0',
@@ -260,6 +224,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#475569',
   },
+  testBtn: {
+    backgroundColor: '#3b82f6',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  testBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
   settingsHint: {
     color: '#94a3b8',
     fontSize: 11,
@@ -267,24 +243,24 @@ const styles = StyleSheet.create({
   },
   brandContainer: {
     alignItems: 'center',
-    marginVertical: 18,
+    marginVertical: 24,
   },
   logoCircle: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     backgroundColor: 'rgba(99, 102, 241, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: '#6366f1',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   title: {
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '900',
     color: '#ffffff',
-    letterSpacing: 1.5,
+    letterSpacing: 2,
   },
   subtitle: {
     fontSize: 13,
@@ -296,23 +272,25 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: '#131b2e',
-    borderRadius: 20,
-    padding: 22,
+    borderRadius: 22,
+    padding: 24,
     borderWidth: 1,
     borderColor: '#1e293b',
-    marginTop: 10,
+    width: '100%',
+    alignItems: 'center',
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
     color: '#ffffff',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   cardSubtitle: {
     fontSize: 13,
     color: '#94a3b8',
-    lineHeight: 18,
-    marginBottom: 20,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 24,
   },
   googleBtn: {
     flexDirection: 'row',
@@ -320,7 +298,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#ffffff',
     borderRadius: 14,
-    paddingVertical: 15,
+    paddingVertical: 16,
+    width: '100%',
     gap: 12,
     shadowColor: '#ffffff',
     shadowOffset: { width: 0, height: 4 },
@@ -334,84 +313,22 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.4,
   },
-  dividerRow: {
+  infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: 20,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#1e293b',
-  },
-  dividerText: {
-    color: '#64748b',
-    fontSize: 10,
-    fontWeight: '800',
-    marginHorizontal: 10,
-    letterSpacing: 0.8,
-  },
-  demoLabel: {
-    color: '#cbd5e1',
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  quickGrid: {
-    gap: 8,
-  },
-  quickBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#090d16',
+    backgroundColor: 'rgba(56, 189, 248, 0.08)',
     borderRadius: 12,
     padding: 12,
+    marginTop: 20,
+    gap: 10,
     borderWidth: 1,
-    borderColor: '#1e293b',
-    gap: 12,
+    borderColor: 'rgba(56, 189, 248, 0.2)',
   },
-  avatarMini: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarMiniText: {
-    color: '#ffffff',
-    fontWeight: '800',
-    fontSize: 16,
-  },
-  quickBtnTitle: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  quickBtnSub: {
-    color: '#64748b',
-    fontSize: 12,
-  },
-  customBox: {
-    marginTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#1e293b',
-    paddingTop: 14,
-  },
-  customLabel: {
+  infoBoxText: {
     color: '#94a3b8',
-    fontSize: 12,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  customInput: {
-    backgroundColor: '#090d16',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#ffffff',
-    fontSize: 14,
-    borderWidth: 1,
-    borderColor: '#334155',
+    fontSize: 11,
+    flex: 1,
+    lineHeight: 16,
   },
   btnDisabled: {
     opacity: 0.6,
