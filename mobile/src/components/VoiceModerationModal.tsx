@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
+  Alert,
 } from 'react-native';
 import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -20,6 +21,7 @@ interface VoiceModerationModalProps {
   onClose: () => void;
   players: Player[];
   myPlayerId: string;
+  myRole?: string;
 }
 
 export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
@@ -27,6 +29,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
   onClose,
   players,
   myPlayerId,
+  myRole,
 }) => {
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
@@ -48,10 +51,21 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
     voiceService.setPlayerVolume(playerId, vol);
   };
 
+  const isMafia = myRole === 'mafia' || myRole === 'don';
+
   const handleSelectChannel = (channel: VoiceChannel) => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (e) {}
+
+    if (channel === 'team' && !isMafia) {
+      Alert.alert(
+        'Secret Mafia Radio 📻',
+        'The TEAM voice channel is strictly reserved for the Mafia syndicate during the game to secretly coordinate hits without town discovery. Innocent town members cannot switch to it.',
+        [{ text: 'Understood' }]
+      );
+      return;
+    }
     voiceService.setChannel(channel);
   };
 
@@ -112,22 +126,28 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.segmentBtn,
-                    voiceState.channel === 'team' && styles.segmentBtnActive,
+                    voiceState.channel === 'team' && (isMafia ? styles.segmentBtnMafiaActive : styles.segmentBtnActive),
+                    !isMafia && { opacity: 0.65 },
                   ]}
                   onPress={() => handleSelectChannel('team')}
                 >
                   <Ionicons
-                    name="shield-outline"
+                    name={isMafia ? "radio-outline" : "lock-closed-outline"}
                     size={16}
-                    color={voiceState.channel === 'team' ? '#10b981' : '#94a3b8'}
+                    color={
+                      voiceState.channel === 'team'
+                        ? (isMafia ? '#ef4444' : '#10b981')
+                        : (isMafia ? '#f87171' : '#94a3b8')
+                    }
                   />
                   <Text
                     style={[
                       styles.segmentText,
-                      voiceState.channel === 'team' && styles.segmentTextActive,
+                      voiceState.channel === 'team' && (isMafia ? styles.segmentTextMafiaActive : styles.segmentTextActive),
+                      !isMafia && { color: '#64748b' },
                     ]}
                   >
-                    TEAM ONLY
+                    {isMafia ? 'MAFIA (TEAM)' : 'TEAM (MAFIA ONLY)'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -392,6 +412,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(16, 185, 129, 0.15)',
     borderColor: '#10b981',
   },
+  segmentBtnMafiaActive: {
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    borderColor: '#ef4444',
+  },
   segmentText: {
     color: '#94a3b8',
     fontSize: 11,
@@ -399,6 +423,9 @@ const styles = StyleSheet.create({
   },
   segmentTextActive: {
     color: '#10b981',
+  },
+  segmentTextMafiaActive: {
+    color: '#ef4444',
   },
   masterToggle: {
     flex: 1,

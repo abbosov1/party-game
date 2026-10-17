@@ -129,6 +129,10 @@ export interface MafiaGameState {
     result?: string;
   } | null;
   don_results?: Record<string, 'SHERIFF' | 'NOT_SHERIFF'>;
+  don_player_id?: string | null;
+  is_don_alive?: boolean;
+  don_victim_target?: string | null;
+  don_nickname?: string | null;
   doctor_self_heals_used?: number;
   last_doctor_target?: string | null;
   day_votes?: Record<string, string>;

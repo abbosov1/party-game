@@ -4,20 +4,24 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
+  Alert,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { voiceService, VoiceState } from '../services/voice';
 import { VoiceSpeakingWaves } from './VoiceSpeakingWaves';
 
 interface InGameVoiceHUDProps {
   onOpenModeration: () => void;
-  showPttButton?: boolean; // Kept for interface backward compatibility, PTT is disabled
+  showPttButton?: boolean;
+  myRole?: string;
 }
 
 export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
   onOpenModeration,
+  myRole,
 }) => {
+  const isMafia = myRole === 'mafia' || myRole === 'don';
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
   useEffect(() => {
@@ -41,11 +45,20 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
     voiceService.toggleMasterSpeaker();
   };
 
-  // Quick Channel Toggle (All <-> Team)
+  // Quick Channel Toggle (All <-> Team for Mafia)
   const handleChannelPress = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch (e) {}
+
+    if (!isMafia) {
+      Alert.alert(
+        'Общий стол (ALL)',
+        'Командный голосовой канал TEAM доступен исключительно для тайных совещаний Мафии. Мирные жители общаются за общим столом.'
+      );
+      return;
+    }
+
     const nextChannel = voiceState.channel === 'all' ? 'team' : 'all';
     voiceService.setChannel(nextChannel);
   };
@@ -121,20 +134,37 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
 
         {/* 3. Transmit Channel Toggle */}
         <TouchableOpacity
-          style={[styles.hudBtn, { minWidth: 64 }]}
+          style={[
+            styles.hudBtn,
+            { minWidth: 64 },
+            isMafia && voiceState.channel === 'team' && styles.hudBtnMafiaTeamActive,
+          ]}
           onPress={handleChannelPress}
           activeOpacity={0.7}
         >
-          <Ionicons
-            name={voiceState.channel === 'all' ? 'globe-outline' : 'shield-half-outline'}
-            size={18}
-            color={voiceState.channel === 'all' ? '#10b981' : '#a855f7'}
-          />
+          {isMafia && voiceState.channel === 'team' ? (
+            <FontAwesome5 name="user-secret" size={16} color="#ef4444" />
+          ) : (
+            <Ionicons
+              name="globe-outline"
+              size={18}
+              color={voiceState.channel === 'all' ? '#38bdf8' : '#94a3b8'}
+            />
+          )}
           <View style={styles.btnTextCol}>
-            <Text style={styles.btnTitle}>
-              {voiceState.channel.toUpperCase()}
+            <Text
+              style={[
+                styles.btnTitle,
+                isMafia && voiceState.channel === 'team'
+                  ? { color: '#ef4444' }
+                  : { color: '#38bdf8' },
+              ]}
+            >
+              {isMafia && voiceState.channel === 'team' ? 'MAFIA' : 'ALL'}
             </Text>
-            <Text style={styles.btnSub}>CHANNEL</Text>
+            <Text style={styles.btnSub}>
+              {isMafia && voiceState.channel === 'team' ? 'TEAM' : 'CHANNEL'}
+            </Text>
           </View>
         </TouchableOpacity>
 
@@ -207,6 +237,10 @@ const styles = StyleSheet.create({
   hudBtnSpeakerActive: {
     backgroundColor: 'rgba(56, 189, 248, 0.2)',
     borderColor: '#38bdf8',
+  },
+  hudBtnMafiaTeamActive: {
+    backgroundColor: 'rgba(239, 68, 68, 0.25)',
+    borderColor: '#ef4444',
   },
   hudBtnMuted: {
     backgroundColor: 'rgba(239, 68, 68, 0.1)',

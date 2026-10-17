@@ -91,8 +91,8 @@ class CampusMafiaGame(BaseGame):
         total = len(player_ids)
         
         if total <= 5:
-            mafia_count = 1
-            has_don = False
+            has_don = True
+            mafia_count = 0 # 1 Don total in small game
             has_sheriff = total >= 3
             has_doctor = total >= 4
             has_jester = False
@@ -266,6 +266,29 @@ class CampusMafiaGame(BaseGame):
 
         return {"event": "phase_changed", "phase": self.phase}
 
+    def _check_don_succession(self) -> Optional[str]:
+        """
+        Rule: If the Mafia Don is dead, the next surviving Mafia member
+        inherits the Don title, abilities, and night hit leadership.
+        """
+        alive_don = next((pid for pid, r in self.roles.items() if r == MafiaRole.DON and self.alive.get(pid)), None)
+        if alive_don:
+            return None # Don is still alive
+
+        alive_mafia = [pid for pid, r in self.roles.items() if r == MafiaRole.MAFIA and self.alive.get(pid)]
+        if alive_mafia:
+            new_don_id = alive_mafia[0]
+            self.roles[new_don_id] = MafiaRole.DON
+            new_don_name = self.players[new_don_id].nickname if new_don_id in self.players else "Mafia member"
+            self.living_messages.append({
+                "sender_name": "Game System",
+                "text": f"👑 {new_don_name} has inherited the title of Mafia Don!",
+                "is_ghost": False,
+                "timestamp": time.time(),
+            })
+            return new_don_id
+        return None
+
     def _start_night(self):
         # Step 2: Night Phase (20s) with randomized early skip delay (12-19s)
         self.phase = MafiaPhase.NIGHT
@@ -273,6 +296,9 @@ class CampusMafiaGame(BaseGame):
         self.night_min_duration = random.uniform(12.0, 19.0)
         self.phase_ends_at = time.time() + 20.0
         
+        # Verify Don succession before night actions begin
+        self._check_don_succession()
+
         self.mafia_votes.clear()
         self.doctor_target = None
         self.sheriff_action = None
@@ -285,15 +311,20 @@ class CampusMafiaGame(BaseGame):
 
     def _resolve_night(self):
         """Resolve night actions (Mafia kills, Doctor heals, Sheriff check/kill)."""
-        target_counts: Dict[str, int] = {}
-        for voter_id, target_id in self.mafia_votes.items():
-            if self.alive.get(voter_id) and target_id != "skip":
-                target_counts[target_id] = target_counts.get(target_id, 0) + 1
-        
+        # Determine Mafia victim:
+        # If alive Don voted, the Don's decision is decisive!
+        alive_don = next((pid for pid, r in self.roles.items() if r == MafiaRole.DON and self.alive.get(pid)), None)
         mafia_target = None
-        if target_counts:
-            sorted_targets = sorted(target_counts.items(), key=lambda x: x[1], reverse=True)
-            mafia_target = sorted_targets[0][0]
+        if alive_don and self.mafia_votes.get(alive_don) and self.mafia_votes.get(alive_don) != "skip":
+            mafia_target = self.mafia_votes[alive_don]
+        else:
+            target_counts: Dict[str, int] = {}
+            for voter_id, target_id in self.mafia_votes.items():
+                if self.alive.get(voter_id) and target_id != "skip":
+                    target_counts[target_id] = target_counts.get(target_id, 0) + 1
+            if target_counts:
+                sorted_targets = sorted(target_counts.items(), key=lambda x: x[1], reverse=True)
+                mafia_target = sorted_targets[0][0]
 
         sheriff_kill_target = None
         if self.sheriff_action and self.sheriff_action.get("type") == "kill":
@@ -319,6 +350,10 @@ class CampusMafiaGame(BaseGame):
         if casualties:
             for victim in casualties:
                 self.alive[victim] = False
+            
+            # Check if Don was eliminated; if so, inherit Don role immediately
+            self._check_don_succession()
+
             self.night_casualties = list(casualties)
             self.current_night_casualty_index = 0
             self.night_casualty = self.night_casualties[0]
@@ -384,6 +419,9 @@ class CampusMafiaGame(BaseGame):
             self.last_words_author = eliminated_id
             self.last_words_text = None
             self.last_words_revealed = False
+
+            # Check if Don was executed; if so, inherit Don role immediately
+            self._check_don_succession()
             
             elim_name = self.players[eliminated_id].nickname
             role = self.roles[eliminated_id]
@@ -422,6 +460,7 @@ class CampusMafiaGame(BaseGame):
                 else:
                     self.afk_cycles[pid] = 0
         self.player_acted_this_cycle.clear()
+        self._check_don_succession()
 
     def _check_win_condition(self) -> bool:
         if self.winner:
@@ -630,8 +669,14 @@ class CampusMafiaGame(BaseGame):
         if is_current_casualty:
             state["my_last_words"] = self.last_words_text
 
-        if my_role in (MafiaRole.MAFIA, MafiaRole.DON) and self.phase == MafiaPhase.NIGHT:
-            state["mafia_votes"] = self.mafia_votes
+        if my_role in (MafiaRole.MAFIA, MafiaRole.DON):
+            alive_don = next((pid for pid, r in self.roles.items() if r == MafiaRole.DON and self.alive.get(pid)), None)
+            state["don_player_id"] = alive_don
+            state["is_don_alive"] = bool(alive_don)
+            state["don_victim_target"] = self.mafia_votes.get(alive_don) if alive_don else None
+            state["don_nickname"] = self.players[alive_don].nickname if alive_don and alive_don in self.players else None
+            if self.phase == MafiaPhase.NIGHT:
+                state["mafia_votes"] = self.mafia_votes
 
         if my_role == MafiaRole.DON:
             state["don_results"] = self.don_results.get(player_id, {})

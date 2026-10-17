@@ -259,12 +259,43 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                   .filter((p) => (p.role === 'mafia' || p.role === 'don') && p.id !== myPlayerId)
                   .map((t) => (
                     <Text key={t.id} style={styles.teammateName}>
-                      🕵️ {t.nickname} ({t.role === 'don' ? 'Don' : 'Mafia Operative'})
+                      🕵️ {t.nickname} ({t.role === 'don' ? 'Don (Leader)' : 'Mafia Operative'})
                     </Text>
                   ))}
                 {gameState.players.filter((p) => (p.role === 'mafia' || p.role === 'don') && p.id !== myPlayerId).length === 0 && (
-                  <Text style={styles.teammateName}>You are the lone Mafia operative!</Text>
+                  <Text style={styles.teammateName}>👑 You are the lone Mafia Don!</Text>
                 )}
+
+                {/* SECRET MAFIA VOICE RADIO CALLOUT */}
+                <View style={styles.mafiaVoiceCallout}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <Ionicons name="radio" size={16} color="#ef4444" />
+                    <Text style={styles.mafiaVoiceCalloutTitle}>SECRET MAFIA VOICE RADIO</Text>
+                  </View>
+                  <Text style={styles.mafiaVoiceCalloutDesc}>
+                    If you want to coordinate your night hits without anyone knowing, switch to the{' '}
+                    <Text style={{ color: '#ef4444', fontWeight: '800' }}>TEAM</Text> voice channel. Innocent town members will NEVER hear your conversations!
+                  </Text>
+                  {voiceState.channel !== 'team' ? (
+                    <TouchableOpacity
+                      style={styles.switchTeamBtn}
+                      onPress={() => {
+                        try {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        } catch (e) {}
+                        voiceService.setChannel('team');
+                      }}
+                    >
+                      <Ionicons name="radio-outline" size={14} color="#ffffff" />
+                      <Text style={styles.switchTeamBtnText}>SWITCH TO TEAM VOICE NOW</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.teamActiveBadge}>
+                      <Ionicons name="shield-checkmark" size={14} color="#10b981" />
+                      <Text style={styles.teamActiveBadgeText}>SECURE MAFIA RADIO ACTIVE (TEAM)</Text>
+                    </View>
+                  )}
+                </View>
               </View>
             )}
             <Text style={styles.autoAdvanceHint}>Game starts automatically in {gameState.time_left}s...</Text>
@@ -293,79 +324,160 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               </View>
             )}
 
-            {/* 1. MAFIA or DON: Choose kill target */}
+            {/* 1. MAFIA or DON: Choose kill target & Secret Voice Radio */}
             {isAlive && (gameState.my_role === 'mafia' || gameState.my_role === 'don') && (
-              <View style={styles.actionCard}>
-                <Text style={styles.actionPrompt}>MAFIA NIGHT HIT (SELECT TARGET):</Text>
-                <View style={styles.targetGrid}>
-                  {alivePlayers
-                    .filter((p) => p.role !== 'mafia' && p.role !== 'don')
-                    .map((target) => {
-                      const isSelected = selectedTarget === target.id;
-                      return (
-                        <TouchableOpacity
-                          key={target.id}
-                          style={[styles.targetBtn, isSelected && styles.targetBtnMafiaSelected]}
-                          onPress={() => {
-                            setSelectedTarget(target.id);
-                            sendAction('night_action', { action_type: 'kill', target_id: target.id });
-                          }}
-                        >
-                          <Avatar
-                            name={target.nickname}
-                            color={target.avatar_color}
-                            size={40}
-                            isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
-                            isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
-                          />
-                          <Text style={styles.targetName}>{target.nickname}</Text>
-                          {isSelected && <Text style={styles.selectedTag}>TARGET LOCKED</Text>}
-                        </TouchableOpacity>
-                      );
-                    })}
-                </View>
-
-                {/* DON SPECIAL ACTION: Search for Komissar (Sheriff) */}
-                {gameState.my_role === 'don' && (
-                  <View style={{ marginTop: 16 }}>
-                    <Text style={[styles.actionPrompt, { color: '#fbbf24' }]}>
-                      DON ABILITY: SEARCH FOR KOMISSAR (SHERIFF)
-                    </Text>
-                    <View style={styles.targetGrid}>
-                      {alivePlayers
-                        .filter((p) => p.id !== myPlayerId)
-                        .map((target) => {
-                          const donRes = gameState.don_results?.[target.id];
-                          return (
-                            <TouchableOpacity
-                              key={target.id}
-                              style={styles.donSearchBtn}
-                              onPress={() => {
-                                sendAction('night_action', {
-                                  action_type: 'don_search',
-                                  target_id: target.id,
-                                });
-                              }}
-                            >
-                              <Text style={styles.donSearchName}>{target.nickname}</Text>
-                              {donRes ? (
-                                <Text
-                                  style={[
-                                    styles.investigationResult,
-                                    { color: donRes === 'SHERIFF' ? '#10b981' : '#94a3b8' },
-                                  ]}
-                                >
-                                  {donRes === 'SHERIFF' ? 'KOMISSAR!' : 'NOT KOMISSAR'}
-                                </Text>
-                              ) : (
-                                <Text style={styles.donSearchAction}>Inspect</Text>
-                              )}
-                            </TouchableOpacity>
-                          );
-                        })}
+              <View>
+                {/* Secret Voice Callout */}
+                <View style={styles.nightVoiceCallout}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Ionicons name="radio" size={16} color="#ef4444" />
+                      <Text style={styles.nightVoiceCalloutTitle}>MAFIA SECRET FREQUENCY</Text>
+                    </View>
+                    <View style={[styles.channelStatusPill, voiceState.channel === 'team' ? styles.channelStatusTeam : styles.channelStatusAll]}>
+                      <Text style={[styles.channelStatusText, voiceState.channel === 'team' ? styles.channelStatusTextTeam : styles.channelStatusTextAll]}>
+                        {voiceState.channel === 'team' ? 'TEAM (PRIVATE)' : 'ALL (PUBLIC)'}
+                      </Text>
                     </View>
                   </View>
-                )}
+                  <Text style={styles.nightVoiceCalloutDesc}>
+                    {voiceState.channel === 'team'
+                      ? '🔒 Protected channel: Only living Mafia syndicate members hear your voice.'
+                      : '⚠️ Warning: You are on ALL CHAT! Switch to TEAM so town members do not hear your plan.'}
+                  </Text>
+                  {voiceState.channel !== 'team' && (
+                    <TouchableOpacity
+                      style={styles.switchTeamSmallBtn}
+                      onPress={() => {
+                        try {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        } catch (e) {}
+                        voiceService.setChannel('team');
+                      }}
+                    >
+                      <Ionicons name="radio-outline" size={14} color="#ffffff" />
+                      <Text style={styles.switchTeamSmallBtnText}>SWITCH TO SECRET TEAM VOICE</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {/* Night Hit Action Card */}
+                <View style={styles.actionCard}>
+                  {gameState.my_role === 'don' ? (
+                    <View style={{ marginBottom: 12, alignItems: 'center' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.donCrown}>👑</Text>
+                        <Text style={[styles.actionPrompt, { color: '#fbbf24', marginBottom: 0 }]}>
+                          MAFIA NIGHT HIT (DON'S DECISIVE STRIKE)
+                        </Text>
+                      </View>
+                      <Text style={styles.donSubtitle}>
+                        You are the Mafia Don. Your victim selection determines tonight's kill!
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={{ marginBottom: 12, alignItems: 'center' }}>
+                      <Text style={[styles.actionPrompt, { color: '#ef4444', marginBottom: 2 }]}>
+                        MAFIA NIGHT HIT (SUGGEST TARGET)
+                      </Text>
+                      <Text style={styles.donSubtitle}>
+                        {gameState.is_don_alive && gameState.don_nickname
+                          ? `Don ${gameState.don_nickname} decides the kill. Suggest a victim or talk via TEAM voice!`
+                          : 'Suggest an assassination target for the syndicate!'}
+                      </Text>
+                      {gameState.is_don_alive && gameState.don_victim_target && (
+                        <View style={styles.donTargetIndicator}>
+                          <Text style={styles.donTargetIndicatorText}>
+                            👑 Don's Current Target:{' '}
+                            {gameState.players.find((p) => p.id === gameState.don_victim_target)?.nickname || 'Selected'}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  <View style={styles.targetGrid}>
+                    {alivePlayers
+                      .filter((p) => p.role !== 'mafia' && p.role !== 'don')
+                      .map((target) => {
+                        const isSelected = selectedTarget === target.id;
+                        const isDonTarget = gameState.don_victim_target === target.id;
+                        return (
+                          <TouchableOpacity
+                            key={target.id}
+                            style={[
+                              styles.targetBtn,
+                              isSelected && styles.targetBtnMafiaSelected,
+                              isDonTarget && !isSelected && styles.targetBtnDonSelected,
+                            ]}
+                            onPress={() => {
+                              setSelectedTarget(target.id);
+                              sendAction('night_action', { action_type: 'kill', target_id: target.id });
+                            }}
+                          >
+                            <Avatar
+                              name={target.nickname}
+                              color={target.avatar_color}
+                              size={40}
+                              isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
+                              isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
+                            />
+                            <Text style={styles.targetName}>{target.nickname}</Text>
+                            {isSelected && (
+                              <Text style={styles.selectedTag}>
+                                {gameState.my_role === 'don' ? '👑 TARGET LOCKED' : 'SUGGESTED'}
+                              </Text>
+                            )}
+                            {isDonTarget && !isSelected && (
+                              <Text style={styles.donTargetTag}>👑 DON'S CHOICE</Text>
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+
+                  {/* DON SPECIAL ACTION: Search for Komissar (Sheriff) */}
+                  {gameState.my_role === 'don' && (
+                    <View style={{ marginTop: 16 }}>
+                      <Text style={[styles.actionPrompt, { color: '#fbbf24' }]}>
+                        DON ABILITY: SEARCH FOR KOMISSAR (SHERIFF)
+                      </Text>
+                      <View style={styles.targetGrid}>
+                        {alivePlayers
+                          .filter((p) => p.id !== myPlayerId)
+                          .map((target) => {
+                            const donRes = gameState.don_results?.[target.id];
+                            return (
+                              <TouchableOpacity
+                                key={target.id}
+                                style={styles.donSearchBtn}
+                                onPress={() => {
+                                  sendAction('night_action', {
+                                    action_type: 'don_search',
+                                    target_id: target.id,
+                                  });
+                                }}
+                              >
+                                <Text style={styles.donSearchName}>{target.nickname}</Text>
+                                {donRes ? (
+                                  <Text
+                                    style={[
+                                      styles.investigationResult,
+                                      { color: donRes === 'SHERIFF' ? '#10b981' : '#94a3b8' },
+                                    ]}
+                                  >
+                                    {donRes === 'SHERIFF' ? 'KOMISSAR!' : 'NOT KOMISSAR'}
+                                  </Text>
+                                ) : (
+                                  <Text style={styles.donSearchAction}>Inspect</Text>
+                                )}
+                              </TouchableOpacity>
+                            );
+                          })}
+                      </View>
+                    </View>
+                  )}
+                </View>
               </View>
             )}
 
@@ -900,6 +1012,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
       {/* In-Game Voice HUD */}
       <View style={styles.voiceBarWrapper}>
         <InGameVoiceHUD
+          myRole={gameState.my_role}
           onOpenModeration={() => setShowModerationModal(true)}
         />
       </View>
@@ -910,6 +1023,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         onClose={() => setShowModerationModal(false)}
         players={gameState.players}
         myPlayerId={myPlayerId}
+        myRole={gameState.my_role}
       />
 
       {/* ================= CHAT MODAL (MAIN vs GRAVEYARD) ================= */}
@@ -1090,6 +1204,148 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     marginTop: 2,
+  },
+  mafiaVoiceCallout: {
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  mafiaVoiceCalloutTitle: {
+    color: '#ef4444',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  mafiaVoiceCalloutDesc: {
+    color: '#cbd5e1',
+    fontSize: 11,
+    lineHeight: 15,
+    marginBottom: 8,
+  },
+  switchTeamBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ef4444',
+    paddingVertical: 8,
+    borderRadius: 8,
+    gap: 6,
+  },
+  switchTeamBtnText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  teamActiveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#10b981',
+    gap: 6,
+  },
+  teamActiveBadgeText: {
+    color: '#10b981',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  nightVoiceCallout: {
+    backgroundColor: '#0d1527',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#ef4444',
+  },
+  nightVoiceCalloutTitle: {
+    color: '#ef4444',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  nightVoiceCalloutDesc: {
+    color: '#94a3b8',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  channelStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  channelStatusTeam: {
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    borderColor: '#ef4444',
+  },
+  channelStatusAll: {
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderColor: '#10b981',
+  },
+  channelStatusText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  channelStatusTextTeam: {
+    color: '#ef4444',
+  },
+  channelStatusTextAll: {
+    color: '#10b981',
+  },
+  switchTeamSmallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ef4444',
+    paddingVertical: 7,
+    borderRadius: 8,
+    marginTop: 8,
+    gap: 6,
+  },
+  switchTeamSmallBtnText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  donCrown: {
+    fontSize: 16,
+  },
+  donSubtitle: {
+    color: '#94a3b8',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  donTargetIndicator: {
+    backgroundColor: 'rgba(251, 191, 36, 0.12)',
+    borderWidth: 1,
+    borderColor: '#fbbf24',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 6,
+  },
+  donTargetIndicatorText: {
+    color: '#fbbf24',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  targetBtnDonSelected: {
+    borderColor: '#fbbf24',
+    backgroundColor: 'rgba(251, 191, 36, 0.15)',
+  },
+  donTargetTag: {
+    color: '#fbbf24',
+    fontSize: 9,
+    fontWeight: '800',
+    marginTop: 4,
   },
   nightBanner: {
     backgroundColor: '#0d1527',

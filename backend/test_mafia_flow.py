@@ -126,28 +126,75 @@ def test_sheriff_lethal_shot():
     game.start()
 
     sheriff_id = [pid for pid, r in game.roles.items() if r == MafiaRole.SHERIFF][0]
-    # Pick any other player to shoot
-    target_id = [pid for pid in game.players if pid != sheriff_id][0]
+    # Pick a civilian to shoot
+    civ_id = [pid for pid, r in game.roles.items() if r == MafiaRole.CIVILIAN][0]
 
     game._advance_phase() # To night
     assert game.phase == MafiaPhase.NIGHT
 
     res = game.handle_action(sheriff_id, "night_action", {
         "action_type": "kill",
-        "target_id": target_id
+        "target_id": civ_id
     })
     assert res["status"] == "ok"
     assert res["action"] == "sheriff_shot"
     assert game.sheriff_action["type"] == "kill"
-    assert game.sheriff_action["target_id"] == target_id
+    assert game.sheriff_action["target_id"] == civ_id
 
     # Resolve night
     game._advance_phase()
     assert game.phase == MafiaPhase.DAY_ANNOUNCEMENT
-    assert game.alive[target_id] is False, "Sheriff shot did not eliminate target!"
-    assert target_id in game.night_casualties
+    assert game.alive[civ_id] is False, "Sheriff shot did not eliminate target!"
+    assert civ_id in game.night_casualties
     print("Sheriff Lethal Shot Eliminated Suspect: PASSED")
+
+def test_don_succession_and_hierarchy():
+    print("--- Testing Don Succession & Hierarchy ---")
+    # 7 players: 1 Don, 1 Mafia, 1 Sheriff, 1 Doctor, 3 Civilians
+    players = {f"p{i}": Player(id=f"p{i}", nickname=f"Student_{i}") for i in range(1, 8)}
+    game = CampusMafiaGame("ROOM03", players)
+    game.start()
+
+    don_id = [pid for pid, r in game.roles.items() if r == MafiaRole.DON][0]
+    mafia_id = [pid for pid, r in game.roles.items() if r == MafiaRole.MAFIA][0]
+    civ_id = [pid for pid, r in game.roles.items() if r == MafiaRole.CIVILIAN][0]
+
+    # Night 1: Don and Mafia select targets. Don's target MUST win.
+    game._advance_phase() # Night
+    assert game.phase == MafiaPhase.NIGHT
+
+    # Mafia suggests civ_id
+    game.handle_action(mafia_id, "night_action", {"target_id": civ_id})
+    # Don overrides with another civ
+    other_civ = [pid for pid, r in game.roles.items() if r == MafiaRole.CIVILIAN and pid != civ_id][0]
+    game.handle_action(don_id, "night_action", {"target_id": other_civ})
+
+    # Resolve night -> other_civ must be the one killed because Don's vote is decisive
+    game._advance_phase()
+    assert game.alive[other_civ] is False
+    assert other_civ in game.night_casualties
+    print("Don Decisive Vote: PASSED (Don's choice overrode Mafia suggestion)")
+
+    # Check state exposure for mafia
+    mafia_state = game.get_state_for_player(mafia_id)
+    assert mafia_state["is_don_alive"] is True
+    assert mafia_state["don_player_id"] == don_id
+
+    # Now eliminate the Don (simulate Day execution or Sheriff shot)
+    game.alive[don_id] = False
+    new_don = game._check_don_succession()
+    assert new_don == mafia_id
+    assert game.roles[mafia_id] == MafiaRole.DON
+    print("Don Succession: PASSED (Surviving Mafia inherited Don title)")
+
+    # Check updated state for new Don
+    new_don_state = game.get_state_for_player(mafia_id)
+    assert new_don_state["my_role"] == "don"
+    assert new_don_state["is_don_alive"] is True
+    assert new_don_state["don_player_id"] == mafia_id
+    print("New Don State & Abilities Updated: PASSED")
 
 if __name__ == "__main__":
     test_mafia_engine_v3()
     test_sheriff_lethal_shot()
+    test_don_succession_and_hierarchy()

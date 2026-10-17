@@ -244,6 +244,12 @@ class RoomManager:
         if not room:
             return
 
+        is_ghost = False
+        sender_role = None
+        if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+            is_ghost = not room.current_game.alive.get(player_id, False)
+            sender_role = room.current_game.roles.get(player_id)
+
         payload = {
             "type": "player_speaking_update",
             "player_id": player_id,
@@ -252,6 +258,18 @@ class RoomManager:
         }
 
         for pid, ws in list(room.sockets.items()):
+            if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+                receiver_alive = room.current_game.alive.get(pid, False)
+                receiver_role = room.current_game.roles.get(pid)
+                if is_ghost and receiver_alive:
+                    continue
+                # Team channel is EXCLUSIVELY for Mafia & Don!
+                if channel == "team":
+                    if sender_role not in ["mafia", "don"]:
+                        continue
+                    if receiver_role not in ["mafia", "don"]:
+                        continue
+
             try:
                 await ws.send_json(payload)
             except Exception:
@@ -327,14 +345,12 @@ class RoomManager:
                 if is_ghost and receiver_alive:
                     continue
 
-                # Team channel filter:
+                # Team channel is EXCLUSIVELY for Mafia & Don!
                 if channel == "team":
-                    if sender_role in ["mafia", "don"]:
-                        if receiver_role not in ["mafia", "don"]:
-                            continue
-                    elif sender_role in ["civilian", "sheriff", "doctor", "jester"]:
-                        if receiver_role in ["mafia", "don"]:
-                            continue
+                    if sender_role not in ["mafia", "don"]:
+                        continue
+                    if receiver_role not in ["mafia", "don"]:
+                        continue
 
             try:
                 await ws.send_json(payload)
