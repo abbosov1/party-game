@@ -4,21 +4,19 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Pressable,
 } from 'react-native';
-import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { voiceService, VoiceState } from '../services/voice';
 import { VoiceSpeakingWaves } from './VoiceSpeakingWaves';
 
 interface InGameVoiceHUDProps {
   onOpenModeration: () => void;
-  showPttButton?: boolean;
+  showPttButton?: boolean; // Kept for interface backward compatibility, PTT is disabled
 }
 
 export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
   onOpenModeration,
-  showPttButton = true,
 }) => {
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
@@ -26,18 +24,12 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
     return voiceService.subscribe(setVoiceState);
   }, []);
 
-  // Quick Mic Toggle
+  // Quick Mic Toggle (Tap to Mute / Tap to Speak)
   const handleMicPress = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (e) {}
-
-    if (voiceState.micMode === 'ptt') {
-      // In PTT mode, tap opens settings or informs user to hold PTT button
-      onOpenModeration();
-    } else {
-      voiceService.toggleMicMute();
-    }
+    voiceService.toggleMicMute();
   };
 
   // Quick Speaker Toggle (All -> Team -> Mute All)
@@ -56,29 +48,23 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
     }
   };
 
-  // PTT Press & Hold
-  const handlePttPressIn = async () => {
+  // Quick Channel Toggle (All <-> Team)
+  const handleChannelPress = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch (e) {}
-    await voiceService.startRecording();
+    const nextChannel = voiceState.channel === 'all' ? 'team' : 'all';
+    voiceService.setChannel(nextChannel);
   };
 
-  const handlePttPressOut = async () => {
-    try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e) {}
-    await voiceService.stopAndSendRecording();
-  };
-
-  const isTransmitting = voiceState.isTransmitting;
+  const isTransmitting = !voiceState.isMicMuted;
   const mutedPlayersCount = voiceState.localMutedPlayerIds.length;
 
   return (
     <View style={styles.wrapper}>
-      {/* HUD Quick Bar (PUBG / MLBB Style) */}
+      {/* HUD Quick Bar */}
       <View style={styles.hudBar}>
-        {/* 1. Microphone Control */}
+        {/* 1. Microphone Control: Live Call Toggle */}
         <TouchableOpacity
           style={[
             styles.hudBtn,
@@ -89,40 +75,22 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
           activeOpacity={0.7}
         >
           <Ionicons
-            name={
-              voiceState.isMicMuted
-                ? 'mic-off'
-                : isTransmitting
-                ? 'mic'
-                : 'mic-outline'
-            }
+            name={voiceState.isMicMuted ? 'mic-off' : 'mic'}
             size={18}
-            color={
-              voiceState.isMicMuted
-                ? '#94a3b8'
-                : isTransmitting
-                ? '#10b981'
-                : '#38bdf8'
-            }
+            color={voiceState.isMicMuted ? '#f87171' : '#10b981'}
           />
           <View style={styles.btnTextCol}>
             <Text
               style={[
                 styles.btnTitle,
                 isTransmitting && { color: '#10b981' },
-                voiceState.isMicMuted && { color: '#94a3b8' },
+                voiceState.isMicMuted && { color: '#f87171' },
               ]}
             >
-              {voiceState.isMicMuted
-                ? 'MUTED'
-                : isTransmitting
-                ? 'TALKING'
-                : voiceState.micMode === 'ptt'
-                ? 'PTT'
-                : 'OPEN'}
+              {voiceState.isMicMuted ? 'MUTED' : 'LIVE'}
             </Text>
             <Text style={styles.btnSub}>
-              {voiceState.channel.toUpperCase()}
+              {voiceState.isMicMuted ? 'TAP TO TALK' : 'MIC ON'}
             </Text>
           </View>
         </TouchableOpacity>
@@ -160,11 +128,30 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
                 ? 'TEAM'
                 : 'ALL'}
             </Text>
-            <Text style={styles.btnSub}>LISTEN</Text>
+            <Text style={styles.btnSub}>SPEAKER</Text>
           </View>
         </TouchableOpacity>
 
-        {/* 3. Player Moderation / Scoreboard Panel Button */}
+        {/* 3. Transmit Channel Toggle */}
+        <TouchableOpacity
+          style={[styles.hudBtn, { minWidth: 64 }]}
+          onPress={handleChannelPress}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={voiceState.channel === 'all' ? 'globe-outline' : 'shield-half-outline'}
+            size={18}
+            color={voiceState.channel === 'all' ? '#10b981' : '#a855f7'}
+          />
+          <View style={styles.btnTextCol}>
+            <Text style={styles.btnTitle}>
+              {voiceState.channel.toUpperCase()}
+            </Text>
+            <Text style={styles.btnSub}>CHANNEL</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* 4. Player Moderation / Scoreboard Panel Button */}
         <TouchableOpacity
           style={[
             styles.moderationBtn,
@@ -178,8 +165,8 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
             size={18}
             color={mutedPlayersCount > 0 ? '#fbbf24' : '#cbd5e1'}
           />
-          <Text style={styles.moderationText}>
-            PLAYERS {mutedPlayersCount > 0 ? `(${mutedPlayersCount} Muted)` : ''}
+          <Text style={styles.moderationText} numberOfLines={1}>
+            PLAYERS {mutedPlayersCount > 0 ? `(${mutedPlayersCount})` : ''}
           </Text>
         </TouchableOpacity>
       </View>
@@ -197,42 +184,6 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
           <VoiceSpeakingWaves isSpeaking={true} size="small" />
         </View>
       )}
-
-      {/* Floating Push-to-Talk (PTT) Button (When in PTT mode) */}
-      {showPttButton && voiceState.micMode === 'ptt' && (
-        <View style={styles.pttContainer}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.pttButton,
-              pressed && styles.pttButtonPressed,
-              isTransmitting && styles.pttButtonActive,
-            ]}
-            onPressIn={handlePttPressIn}
-            onPressOut={handlePttPressOut}
-          >
-            <View style={styles.pttIconWrap}>
-              <Ionicons
-                name="mic"
-                size={22}
-                color={isTransmitting ? '#ffffff' : '#e2e8f0'}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.pttMainText}>
-                {isTransmitting
-                  ? `LIVE STREAMING TO ${voiceState.channel.toUpperCase()}... (${voiceState.streamingSeconds}s)`
-                  : `HOLD TO TALK (${voiceState.channel.toUpperCase()} CHAT)`}
-              </Text>
-              <Text style={styles.pttSubText}>
-                {isTransmitting
-                  ? 'Real-Time VoIP Streaming Active'
-                  : 'Push-To-Talk Low Latency Voice'}
-              </Text>
-            </View>
-            <VoiceSpeakingWaves isSpeaking={isTransmitting} size="medium" />
-          </Pressable>
-        </View>
-      )}
     </View>
   );
 };
@@ -244,7 +195,7 @@ const styles = StyleSheet.create({
   hudBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
     borderRadius: 14,
     padding: 6,
     borderWidth: 1,
@@ -255,10 +206,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1e293b',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 7,
     borderRadius: 10,
-    gap: 7,
+    gap: 6,
     borderWidth: 1,
     borderColor: '#334155',
   },
@@ -267,9 +218,8 @@ const styles = StyleSheet.create({
     borderColor: '#10b981',
   },
   hudBtnMuted: {
-    backgroundColor: '#0f172a',
-    borderColor: '#1e293b',
-    opacity: 0.85,
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    borderColor: 'rgba(239, 68, 68, 0.4)',
   },
   btnTextCol: {
     justifyContent: 'center',
@@ -292,9 +242,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#1e293b',
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: 10,
-    gap: 6,
+    gap: 5,
     borderWidth: 1,
     borderColor: '#334155',
   },
@@ -337,47 +287,5 @@ const styles = StyleSheet.create({
     color: '#38bdf8',
     fontSize: 10,
     fontWeight: '800',
-  },
-  pttContainer: {
-    marginTop: 8,
-  },
-  pttButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e293b',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#38bdf8',
-    gap: 12,
-  },
-  pttButtonPressed: {
-    backgroundColor: '#0f172a',
-    borderColor: '#10b981',
-    transform: [{ scale: 0.98 }],
-  },
-  pttButtonActive: {
-    backgroundColor: '#064e3b',
-    borderColor: '#10b981',
-  },
-  pttIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#334155',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pttMainText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  pttSubText: {
-    color: '#94a3b8',
-    fontSize: 11,
-    marginTop: 1,
   },
 });

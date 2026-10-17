@@ -133,55 +133,6 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
               </View>
             </View>
 
-            {/* 2. MIC MODE (PTT vs OPEN MIC) */}
-            <View style={styles.sectionCard}>
-              <Text style={styles.sectionLabel}>MICROPHONE MODE</Text>
-              <View style={styles.segmentedRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentBtn,
-                    voiceState.micMode === 'ptt' && styles.segmentBtnActive,
-                  ]}
-                  onPress={() => handleSelectMode('ptt')}
-                >
-                  <FontAwesome5
-                    name="hand-pointer"
-                    size={14}
-                    color={voiceState.micMode === 'ptt' ? '#38bdf8' : '#94a3b8'}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      voiceState.micMode === 'ptt' && styles.segmentTextActive,
-                    ]}
-                  >
-                    PUSH-TO-TALK (PTT)
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.segmentBtn,
-                    voiceState.micMode === 'open_mic' && styles.segmentBtnActive,
-                  ]}
-                  onPress={() => handleSelectMode('open_mic')}
-                >
-                  <Ionicons
-                    name="mic"
-                    size={16}
-                    color={voiceState.micMode === 'open_mic' ? '#38bdf8' : '#94a3b8'}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      voiceState.micMode === 'open_mic' && styles.segmentTextActive,
-                    ]}
-                  >
-                    OPEN MIC
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
 
             {/* 3. MASTER AUDIO TOGGLES */}
             <View style={styles.sectionCard}>

@@ -171,12 +171,32 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </View>
       </ScrollView>
 
-      {/* In-Game PUBG/MLBB Voice HUD */}
-      <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-        <InGameVoiceHUD
-          onOpenModeration={() => setShowModerationModal(true)}
-          showPttButton={true}
-        />
+      {/* Fixed Bottom Action & Voice Bar (Never overlapping!) */}
+      <View style={styles.fixedFooter}>
+        <InGameVoiceHUD onOpenModeration={() => setShowModerationModal(true)} />
+
+        <View style={styles.actionRow}>
+          {isHost ? (
+            <TouchableOpacity
+              style={[styles.startBtn, !canStart && styles.startBtnDisabled]}
+              onPress={handleStartGame}
+            >
+              <FontAwesome5 name="play" size={16} color="#ffffff" />
+              <Text style={styles.startBtnText}>
+                {canStart
+                  ? 'START GAME'
+                  : `WAITING FOR PLAYERS (${playersCount}/3)`}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.waitingNotice}>
+              <Ionicons name="time-outline" size={20} color="#38bdf8" />
+              <Text style={styles.waitingText}>
+                Waiting for the host to start the game...
+              </Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Voice Moderation & Scoreboard Sheet */}
@@ -186,30 +206,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         players={lobbyState.players}
         myPlayerId={myPlayerId}
       />
-
-      {/* Start Game / Waiting Bar */}
-      <View style={styles.bottomArea}>
-        {isHost ? (
-          <TouchableOpacity
-            style={[styles.startBtn, !canStart && styles.startBtnDisabled]}
-            onPress={handleStartGame}
-          >
-            <FontAwesome5 name="play" size={16} color="#ffffff" />
-            <Text style={styles.startBtnText}>
-              {canStart
-                ? 'START GAME'
-                : `WAITING FOR PLAYERS (${playersCount}/3)`}
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.waitingNotice}>
-            <Ionicons name="time-outline" size={20} color="#38bdf8" />
-            <Text style={styles.waitingText}>
-              Waiting for the host to start the game...
-            </Text>
-          </View>
-        )}
-      </View>
     </View>
   );
 };
@@ -271,7 +267,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 110,
+    paddingBottom: 24,
   },
   codeCard: {
     backgroundColor: '#131b2e',
@@ -383,20 +379,22 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginTop: 2,
   },
-  bottomArea: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 20,
-    backgroundColor: 'rgba(9, 13, 22, 0.95)',
+  fixedFooter: {
+    backgroundColor: '#0d1322',
     borderTopWidth: 1,
     borderTopColor: '#1e293b',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 24,
+    gap: 10,
+  },
+  actionRow: {
+    width: '100%',
   },
   startBtn: {
     backgroundColor: '#ef4444',
     borderRadius: 14,
-    paddingVertical: 16,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -422,8 +420,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#131b2e',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#1e293b',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
   waitingText: {
     color: '#94a3b8',

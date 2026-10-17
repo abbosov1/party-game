@@ -25,8 +25,8 @@ type VoiceListener = (state: VoiceState) => void;
 type VoipBridgeSender = (command: any) => void;
 
 class RealtimeVoIPService {
-  private micMode: MicMode = 'ptt';
-  private isMicMuted: boolean = true;
+  private micMode: MicMode = 'open_mic';
+  private isMicMuted: boolean = false;
   private channel: VoiceChannel = 'all';
   private isSpeakerMuted: boolean = false;
   private speakerChannel: 'all' | 'team' = 'all';
@@ -176,14 +176,6 @@ class RealtimeVoIPService {
   }
 
   public toggleMicMute(): boolean {
-    if (this.micMode === 'ptt') {
-      Alert.alert(
-        'Push-to-Talk (PTT) Active',
-        'Hold the microphone button to speak, or switch to Open Mic in Voice Settings.'
-      );
-      return this.isMicMuted;
-    }
-
     this.isMicMuted = !this.isMicMuted;
     this.isTransmitting = !this.isMicMuted;
     this.sendBridgeCommand({ type: 'set_mic_muted', muted: this.isMicMuted });

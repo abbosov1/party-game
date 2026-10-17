@@ -124,7 +124,16 @@ export default function App() {
         <InAppVoIPBridge
           roomCode={roomCode}
           playerId={playerId}
-          nickname={lobbyState?.players?.find((p) => p.id === playerId)?.nickname || 'Player'}
+          nickname={
+            (screen === 'lobby'
+              ? lobbyState?.players?.find((p) => p.id === playerId)?.nickname
+              : gameState?.players?.find((p) => p.id === playerId)?.nickname) || 'Player'
+          }
+          peerIds={
+            (screen === 'lobby'
+              ? lobbyState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)
+              : gameState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)) || []
+          }
           serverHost={serverHost}
           serverPort={serverPort}
         />

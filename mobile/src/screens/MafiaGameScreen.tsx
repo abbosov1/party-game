@@ -897,11 +897,10 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         )}
       </ScrollView>
 
-      {/* In-Game PUBG/MLBB Voice HUD */}
+      {/* In-Game Voice HUD */}
       <View style={styles.voiceBarWrapper}>
         <InGameVoiceHUD
           onOpenModeration={() => setShowModerationModal(true)}
-          showPttButton={isAlive}
         />
       </View>
 
