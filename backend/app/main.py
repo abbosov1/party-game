@@ -36,7 +36,7 @@ async def game_ticker_loop():
         except Exception as e:
             print(f"Error in game ticker: {e}")
 
-app = FastAPI(title="Campus Party Game Server", lifespan=lifespan)
+app = FastAPI(title="Party Game Server", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -48,7 +48,7 @@ app.add_middleware(
 
 @app.get("/")
 def read_root():
-    return {"status": "ok", "app": "Campus Party Games", "version": "2.1.0"}
+    return {"status": "ok", "app": "Party Games", "version": "2.1.0"}
 
 # --- AUTH & USER PROFILE ENDPOINTS ---
 
