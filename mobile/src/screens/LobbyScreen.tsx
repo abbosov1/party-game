@@ -9,11 +9,12 @@ import {
   Alert,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
-import { LobbyState, Player } from '../types';
+import { LobbyState, Player, UserProfile } from '../types';
 import { Avatar } from '../components/Avatar';
 import { InGameVoiceHUD } from '../components/InGameVoiceHUD';
 import { VoiceModerationModal } from '../components/VoiceModerationModal';
 import { VoiceSpeakingWaves } from '../components/VoiceSpeakingWaves';
+import { InviteFriendsModal } from '../components/InviteFriendsModal';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
 import { buildHttpUrl } from '../constants';
@@ -21,6 +22,7 @@ import { buildHttpUrl } from '../constants';
 interface LobbyScreenProps {
   lobbyState: LobbyState | null;
   myPlayerId: string;
+  currentUser: UserProfile;
   serverHost: string;
   serverPort: string;
   onLeaveRoom: () => void;
@@ -29,12 +31,14 @@ interface LobbyScreenProps {
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   lobbyState,
   myPlayerId,
+  currentUser,
   serverHost,
   serverPort,
   onLeaveRoom,
 }) => {
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
   const [showModerationModal, setShowModerationModal] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
 
   useEffect(() => {
     return voiceService.subscribe(setVoiceState);
@@ -43,7 +47,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   if (!lobbyState) {
     return (
       <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Connecting to room...</Text>
+        <Text style={styles.loadingText}>Подключение к комнате...</Text>
       </View>
     );
   }
@@ -52,12 +56,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const playersCount = lobbyState.players.length;
   const canStart = playersCount >= 3;
   const me = lobbyState.players.find((p) => p.id === myPlayerId);
-  const myNickname = me?.nickname || 'Player';
+  const myNickname = me?.nickname || currentUser.username || 'Player';
 
   const handleShareCode = async () => {
     try {
       await Share.share({
-        message: `Join our Mafia game! Open the app and enter Room Code: ${lobbyState.room_code}`,
+        message: `Присоединяйся к игре в Мафию! Открой Campus Games и введи код комнаты: ${lobbyState.room_code}`,
       });
     } catch (err: any) {
       console.log('Error sharing:', err.message);
@@ -85,12 +89,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleStartGame = () => {
     if (!canStart) {
       Alert.alert(
-        'More Players Needed',
-        `Mafia requires at least 3 players. Currently in room: ${playersCount}. Tell your friends to enter code: ${lobbyState.room_code}`
+        'Нужно больше игроков',
+        `Для начала игры в Мафию требуется минимум 3 студента. Сейчас в комнате: ${playersCount}. Пригласите друзей по коду: ${lobbyState.room_code}`
       );
       return;
     }
-    // Host manually launches without waiting for ready buttons
     wsService.send({ type: 'start_game' });
   };
 
@@ -100,24 +103,35 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       <View style={styles.topBar}>
         <TouchableOpacity style={styles.leaveBtn} onPress={handleLeaveLobby}>
           <Ionicons name="log-out-outline" size={20} color="#f87171" />
-          <Text style={styles.leaveText}>Leave Lobby</Text>
+          <Text style={styles.leaveText}>Выйти</Text>
         </TouchableOpacity>
 
         <View style={styles.statusPill}>
           <View style={styles.greenDot} />
-          <Text style={styles.statusText}>LOBBY</Text>
+          <Text style={styles.statusText}>ЛОББИ</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Room Code Card */}
         <View style={styles.codeCard}>
-          <Text style={styles.codeLabel}>YOUR ROOM CODE</Text>
+          <Text style={styles.codeLabel}>КОД ВАШЕЙ КОМНАТЫ</Text>
           <Text style={styles.codeText}>{lobbyState.room_code}</Text>
-          <TouchableOpacity style={styles.shareBtn} onPress={handleShareCode}>
-            <FontAwesome5 name="share-alt" size={14} color="#38bdf8" />
-            <Text style={styles.shareText}>Share Room Code</Text>
-          </TouchableOpacity>
+
+          <View style={styles.codeActionRow}>
+            <TouchableOpacity style={styles.shareBtn} onPress={handleShareCode}>
+              <FontAwesome5 name="share-alt" size={13} color="#38bdf8" />
+              <Text style={styles.shareText}>Поделиться</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.inviteFriendsBtn}
+              onPress={() => setShowInviteModal(true)}
+            >
+              <FontAwesome5 name="user-friends" size={13} color="#ffffff" />
+              <Text style={styles.inviteFriendsText}>Пригласить друзей</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Game Mode Info */}
@@ -126,9 +140,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <FontAwesome5 name="user-secret" size={26} color="#ef4444" />
           </View>
           <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.gameTitle}>MAFIA (CLASSIC & CITY)</Text>
+            <Text style={styles.gameTitle}>КАМПУС МАФИЯ</Text>
             <Text style={styles.gameSubtitle}>
-              Komissar (Check/Kill), Mafia Don, Doctor, Jester & Live Voice
+              Комиссар (проверка/выстрел), Дон, Доктор, Джэстер и голосовой чат
             </Text>
           </View>
         </View>
@@ -137,7 +151,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <View style={styles.playersSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
-              PLAYERS IN LOBBY ({playersCount}/30)
+              СТУДЕНТЫ В КОМНАТЕ ({playersCount}/30)
             </Text>
           </View>
 
@@ -156,14 +170,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   />
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                     <Text style={styles.playerName} numberOfLines={1}>
-                      {p.nickname} {isMe && '(You)'}
+                      @{p.nickname} {isMe && '(Вы)'}
                     </Text>
                     <VoiceSpeakingWaves
                       isSpeaking={voiceState.speakingPlayerIds.includes(p.id)}
                       size="small"
                     />
                   </View>
-                  {p.is_host && <Text style={styles.hostBadge}>HOST</Text>}
+
+                  {Boolean(p.university) && (
+                    <Text style={styles.playerUniText} numberOfLines={1}>
+                      🎓 {p.university}
+                    </Text>
+                  )}
+
+                  {p.is_host && <Text style={styles.hostBadge}>ВЕДУЩИЙ (HOST)</Text>}
                 </View>
               );
             })}
@@ -171,7 +192,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </View>
       </ScrollView>
 
-      {/* Fixed Bottom Action & Voice Bar (Never overlapping!) */}
+      {/* Fixed Bottom Action & Voice Bar */}
       <View style={styles.fixedFooter}>
         <InGameVoiceHUD onOpenModeration={() => setShowModerationModal(true)} />
 
@@ -181,19 +202,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               style={[styles.startBtn, !canStart && styles.startBtnDisabled]}
               onPress={handleStartGame}
             >
-              <FontAwesome5 name="play" size={16} color="#ffffff" />
+              <FontAwesome5 name="play" size={15} color="#ffffff" />
               <Text style={styles.startBtnText}>
-                {canStart
-                  ? 'START GAME'
-                  : `WAITING FOR PLAYERS (${playersCount}/3)`}
+                {canStart ? 'НАЧАТЬ ИГРУ' : `ОЖИДАНИЕ ИГРОКОВ (${playersCount}/3)`}
               </Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.waitingNotice}>
               <Ionicons name="time-outline" size={20} color="#38bdf8" />
-              <Text style={styles.waitingText}>
-                Waiting for the host to start the game...
-              </Text>
+              <Text style={styles.waitingText}>Ожидание запуска ведущим...</Text>
             </View>
           )}
         </View>
@@ -205,6 +222,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         onClose={() => setShowModerationModal(false)}
         players={lobbyState.players}
         myPlayerId={myPlayerId}
+      />
+
+      {/* Invite Friends Modal */}
+      <InviteFriendsModal
+        visible={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        roomCode={lobbyState.room_code}
+        currentUser={currentUser}
+        serverHost={serverHost}
+        serverPort={serverPort}
       />
     </View>
   );
@@ -280,29 +307,47 @@ const styles = StyleSheet.create({
   },
   codeLabel: {
     color: '#64748b',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.5,
   },
   codeText: {
     color: '#38bdf8',
-    fontSize: 42,
+    fontSize: 40,
     fontWeight: '900',
     letterSpacing: 6,
     marginVertical: 4,
   },
+  codeActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
   shareBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: 'rgba(56, 189, 248, 0.1)',
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 20,
-    marginTop: 6,
   },
   shareText: {
     color: '#38bdf8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  inviteFriendsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#6366f1',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 20,
+  },
+  inviteFriendsText: {
+    color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -326,7 +371,7 @@ const styles = StyleSheet.create({
   },
   gameTitle: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
@@ -372,12 +417,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 8,
   },
+  playerUniText: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
   hostBadge: {
     color: '#fbbf24',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5,
-    marginTop: 2,
+    marginTop: 3,
   },
   fixedFooter: {
     backgroundColor: '#0d1322',
@@ -412,7 +463,7 @@ const styles = StyleSheet.create({
   },
   startBtnText: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
     letterSpacing: 1,
   },
