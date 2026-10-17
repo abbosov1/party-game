@@ -9,6 +9,7 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { RoomInviteNotificationBanner } from './src/components/RoomInviteNotificationBanner';
 import { InAppVoIPBridge } from './src/components/InAppVoIPBridge';
 import { wsService } from './src/services/websocket';
+import { voiceService } from './src/services/voice';
 import { authService } from './src/services/auth';
 import { presenceService } from './src/services/presence';
 import { LobbyState, MafiaGameState, UserProfile } from './src/types';
@@ -117,12 +118,16 @@ export default function App() {
     }
     setScreen('lobby');
 
+    // Reset voice mic & speaker to default MUTED/OFF for new room
+    voiceService.resetRoomState();
+
     // Connect WebSocket
     wsService.connect(serverHost, serverPort, code, pid);
   };
 
   const handleLeaveRoom = () => {
     wsService.disconnect();
+    voiceService.resetRoomState();
     setRoomCode('');
     setPlayerId('');
     setLobbyState(null);

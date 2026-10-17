@@ -27,6 +27,33 @@ export interface FriendUser {
   friendship_date?: number;
 }
 
+export interface SearchedUser {
+  id: string;
+  username: string;
+  email: string;
+  university: string;
+  faculty: string;
+  course: string;
+  bio: string;
+  avatar_color: string;
+  is_friend: boolean;
+  has_pending_outgoing: boolean;
+  has_pending_incoming: boolean;
+  pending_request_id?: number | null;
+}
+
+export interface IncomingFriendRequest {
+  id: number;
+  sender_id: string;
+  username: string;
+  email: string;
+  university?: string;
+  faculty?: string;
+  course?: string;
+  avatar_color: string;
+  created_at: number;
+}
+
 export interface RoomInvitation {
   id: number;
   room_code: string;

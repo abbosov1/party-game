@@ -63,12 +63,12 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({
         friend.id
       );
       setInvitedIds((prev) => ({ ...prev, [friend.id]: true }));
-      Alert.alert(
-        '🚀 Приглашение отправлено!',
-        `Приглашение в комнату ${roomCode} отправлено @${friend.username}`
-      );
+      // Automatically reset status after 3 seconds so the host can invite again if friend left!
+      setTimeout(() => {
+        setInvitedIds((prev) => ({ ...prev, [friend.id]: false }));
+      }, 3000);
     } catch (err: any) {
-      Alert.alert('Ошибка', err.message || 'Не удалось отправить приглашение');
+      Alert.alert('Не удалось отправить', err.message || 'Не удалось отправить приглашение');
     }
   };
 

@@ -99,6 +99,7 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'voip_ready') {
         console.log('[VoIP Bridge] Real-Time Streaming Audio Engine READY!');
+        voiceService.syncToBridge();
       } else if (data.type === 'audio_chunk') {
         // Broadcast live voice chunk to all other players in the room
         wsService.send({
@@ -148,8 +149,8 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
       var peerGains = {};
       var peerPlayTimes = {};
 
-      var micMuted = false;
-      var speakerMuted = false;
+      var micMuted = true;
+      var speakerMuted = true;
       var localMutedMap = {};
       var volumeMap = {};
       var isSpeakingLocal = false;
@@ -306,6 +307,11 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         })
         .then(function(stream) {
           localStream = stream;
+          if (micMuted) {
+            localStream.getAudioTracks().forEach(function(t) {
+              t.enabled = false;
+            });
+          }
           var source = ctx.createMediaStreamSource(stream);
 
           // 4096 buffer size at 48kHz = ~85ms chunks (~11 pkts/sec)
@@ -367,6 +373,11 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
           navigator.mediaDevices.getUserMedia({ audio: true, video: false })
             .then(function(stream) {
               localStream = stream;
+              if (micMuted) {
+                localStream.getAudioTracks().forEach(function(t) {
+                  t.enabled = false;
+                });
+              }
               var source = ctx.createMediaStreamSource(stream);
               processor = ctx.createScriptProcessor(4096, 1, 1);
               processor.onaudioprocess = function(e) {
@@ -417,9 +428,15 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
             isSpeakingLocal = false;
             postToRN({ type: 'speaking', speaking: false });
           }
+          if (!micMuted && ctx && ctx.state === 'suspended') {
+            ctx.resume();
+          }
           log('Mic mute set: ' + micMuted);
         } else if (cmd.type === 'set_speaker_muted') {
           speakerMuted = !!cmd.muted;
+          if (!speakerMuted && ctx && ctx.state === 'suspended') {
+            ctx.resume();
+          }
           Object.keys(peerGains).forEach(function(pid) {
             var g = peerGains[pid];
             if (g) {

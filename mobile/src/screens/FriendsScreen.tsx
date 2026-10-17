@@ -10,10 +10,11 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { UserProfile, FriendUser } from '../types';
+import { FontAwesome5, Ionicons, AntDesign } from '@expo/vector-icons';
+import { UserProfile, FriendUser, SearchedUser, IncomingFriendRequest } from '../types';
 import { Avatar } from '../components/Avatar';
 import { authService } from '../services/auth';
+import { presenceService } from '../services/presence';
 
 interface FriendsScreenProps {
   user: UserProfile;
@@ -27,18 +28,26 @@ export const FriendsScreen: React.FC<FriendsScreenProps> = ({
   serverPort,
 }) => {
   const [friends, setFriends] = useState<FriendUser[]>([]);
-  const [searchUsername, setSearchUsername] = useState('');
+  const [incomingRequests, setIncomingRequests] = useState<IncomingFriendRequest[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchedUser[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isAdding, setIsAdding] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingActionId, setPendingActionId] = useState<string | number | null>(null);
 
-  const loadFriends = async () => {
+  const loadData = async () => {
     setIsLoading(true);
     try {
-      const list = await authService.getFriends(serverHost, serverPort, user.id);
-      setFriends(list);
+      const [friendsList, reqs] = await Promise.all([
+        authService.getFriends(serverHost, serverPort, user.id),
+        authService.getIncomingFriendRequests(serverHost, serverPort, user.id),
+      ]);
+      setFriends(friendsList);
+      setIncomingRequests(reqs);
     } catch (e: any) {
-      console.warn('Error loading friends:', e.message);
+      console.warn('Error loading friends/requests:', e.message);
     } finally {
       setIsLoading(false);
     }
@@ -47,39 +56,104 @@ export const FriendsScreen: React.FC<FriendsScreenProps> = ({
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      const list = await authService.getFriends(serverHost, serverPort, user.id);
-      setFriends(list);
+      const [friendsList, reqs] = await Promise.all([
+        authService.getFriends(serverHost, serverPort, user.id),
+        authService.getIncomingFriendRequests(serverHost, serverPort, user.id),
+      ]);
+      setFriends(friendsList);
+      setIncomingRequests(reqs);
     } finally {
       setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadFriends();
+    loadData();
+
+    // Subscribe to real-time incoming friend requests
+    const unsubReq = presenceService.subscribeFriendRequest((data) => {
+      loadData();
+      Alert.alert(
+        '👤 Новый запрос в друзья!',
+        `@${data.sender.username} хочет добавить вас в друзья.`
+      );
+    });
+
+    // Subscribe to responses to our friend requests
+    const unsubResp = presenceService.subscribeFriendResponse((data) => {
+      loadData();
+      if (data.action === 'accepted') {
+        Alert.alert(
+          '🎉 Запрос принят!',
+          `@${data.friend.username} принял ваш запрос в друзья!`
+        );
+      } else {
+        Alert.alert(
+          '❌ Запрос отклонен',
+          `@${data.friend.username} отклонил запрос в друзья.`
+        );
+      }
+    });
+
+    return () => {
+      unsubReq();
+      unsubResp();
+    };
   }, [user.id, serverHost, serverPort]);
 
-  const handleAddFriend = async () => {
-    const target = searchUsername.trim().replace(/^@/, '');
-    if (!target) {
-      Alert.alert('Введите username', 'Укажите username друга, которого хотите добавить.');
+  // Step 1: Search users by username
+  const handleSearch = async () => {
+    const q = searchQuery.trim().replace(/^@/, '');
+    if (!q) {
+      Alert.alert('Поиск', 'Введите username игрока для поиска.');
       return;
     }
 
-    if (target.toLowerCase() === user.username.toLowerCase()) {
-      Alert.alert('Ошибка', 'Вы не можете добавить самого себя в друзья.');
-      return;
-    }
-
-    setIsAdding(true);
+    setIsSearching(true);
+    setHasSearched(true);
     try {
-      const added = await authService.addFriend(serverHost, serverPort, user.id, target);
-      setSearchUsername('');
-      Alert.alert('🎉 Друг добавлен!', `@${added.username} теперь в вашем списке друзей.`);
-      await loadFriends();
+      const results = await authService.searchUsers(serverHost, serverPort, q, user.id);
+      setSearchResults(results);
     } catch (err: any) {
-      Alert.alert('Не удалось добавить', err.message || 'Пользователь не найден');
+      Alert.alert('Ошибка поиска', err.message || 'Не удалось выполнить поиск');
     } finally {
-      setIsAdding(false);
+      setIsSearching(false);
+    }
+  };
+
+  // Step 2: Send friend request from search result
+  const handleSendRequest = async (targetUser: SearchedUser) => {
+    setPendingActionId(targetUser.id);
+    try {
+      await authService.sendFriendRequest(serverHost, serverPort, user.id, targetUser.id);
+      Alert.alert('✅ Запрос отправлен', `Запрос в друзья отправлен @${targetUser.username}. Ожидайте ответа!`);
+      // Update local state to show pending
+      setSearchResults((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, has_pending_outgoing: true } : u))
+      );
+    } catch (err: any) {
+      Alert.alert('Ошибка', err.message || 'Не удалось отправить запрос');
+    } finally {
+      setPendingActionId(null);
+    }
+  };
+
+  // Step 3: Respond to incoming request (accept / decline)
+  const handleRespondRequest = async (request: IncomingFriendRequest, action: 'accept' | 'decline') => {
+    setPendingActionId(request.id);
+    try {
+      await authService.respondToFriendRequest(serverHost, serverPort, request.id, user.id, action);
+      setIncomingRequests((prev) => prev.filter((r) => r.id !== request.id));
+      if (action === 'accept') {
+        Alert.alert('🎉 Друг добавлен!', `Вы приняли запрос от @${request.username}.`);
+        await loadData();
+      } else {
+        Alert.alert('Отклонено', `Запрос от @${request.username} отклонен.`);
+      }
+    } catch (err: any) {
+      Alert.alert('Ошибка', err.message || 'Не удалось ответить на запрос');
+    } finally {
+      setPendingActionId(null);
     }
   };
 
@@ -115,48 +189,187 @@ export const FriendsScreen: React.FC<FriendsScreenProps> = ({
       <View style={styles.header}>
         <Text style={styles.title}>РЕЖИМ ДРУЗЬЯ</Text>
         <Text style={styles.subtitle}>
-          Добавляйте однокурсников по их уникальному @username
+          Найдите однокурсников по @username и отправьте запрос в друзья
         </Text>
       </View>
 
-      {/* Add Friend Form */}
+      {/* 1. Search Bar */}
       <View style={styles.card}>
-        <Text style={styles.cardLabel}>ДОБАВИТЬ В ДРУЗЬЯ</Text>
+        <Text style={styles.cardLabel}>ПОИСК ИГРОКОВ</Text>
         <View style={styles.searchRow}>
           <View style={styles.inputBox}>
             <Text style={styles.atPrefix}>@</Text>
             <TextInput
               style={styles.searchInput}
-              value={searchUsername}
-              onChangeText={setSearchUsername}
-              placeholder="username_друга"
+              value={searchQuery}
+              onChangeText={(text) => {
+                setSearchQuery(text);
+                if (hasSearched) setHasSearched(false);
+              }}
+              onSubmitEditing={handleSearch}
+              placeholder="Введите username..."
               placeholderTextColor="#64748b"
               autoCapitalize="none"
               autoCorrect={false}
+              returnKeyType="search"
             />
           </View>
           <TouchableOpacity
-            style={[styles.addBtn, isAdding && styles.btnDisabled]}
-            onPress={handleAddFriend}
-            disabled={isAdding}
+            style={[styles.searchBtn, isSearching && styles.btnDisabled]}
+            onPress={handleSearch}
+            disabled={isSearching}
           >
-            {isAdding ? (
+            {isSearching ? (
               <ActivityIndicator color="#ffffff" size="small" />
             ) : (
               <>
-                <FontAwesome5 name="user-plus" size={14} color="#ffffff" />
-                <Text style={styles.addBtnText}>Добавить</Text>
+                <Ionicons name="search" size={16} color="#ffffff" />
+                <Text style={styles.searchBtnText}>Поиск</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
+
+        {/* Search Results */}
+        {hasSearched && (
+          <View style={styles.searchResultsContainer}>
+            <Text style={styles.resultsHeader}>
+              РЕЗУЛЬТАТЫ ПОИСКА ({searchResults.length})
+            </Text>
+
+            {searchResults.length === 0 ? (
+              <View style={styles.noResultsBox}>
+                <Ionicons name="alert-circle-outline" size={24} color="#64748b" />
+                <Text style={styles.noResultsText}>Пользователь с таким username не найден</Text>
+              </View>
+            ) : (
+              <View style={styles.resultsList}>
+                {searchResults.map((target) => (
+                  <View key={target.id} style={styles.searchedItem}>
+                    <Avatar name={target.username} color={target.avatar_color} size={44} />
+                    <View style={styles.searchedInfo}>
+                      <Text style={styles.searchedUsername}>@{target.username}</Text>
+                      {(Boolean(target.university) || Boolean(target.faculty) || Boolean(target.course)) && (
+                        <Text style={styles.searchedSub} numberOfLines={1}>
+                          🎓 {[target.university, target.faculty, target.course].filter(Boolean).join(' • ')}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Action Button */}
+                    {target.is_friend ? (
+                      <View style={styles.alreadyFriendBadge}>
+                        <Ionicons name="checkmark-circle" size={14} color="#10b981" />
+                        <Text style={styles.alreadyFriendText}>В друзьях</Text>
+                      </View>
+                    ) : target.has_pending_outgoing ? (
+                      <View style={styles.pendingBadge}>
+                        <Ionicons name="time" size={14} color="#f59e0b" />
+                        <Text style={styles.pendingBadgeText}>Запрос отправлен</Text>
+                      </View>
+                    ) : target.has_pending_incoming ? (
+                      <TouchableOpacity
+                        style={styles.acceptMiniBtn}
+                        onPress={() =>
+                          target.pending_request_id &&
+                          handleRespondRequest(
+                            {
+                              id: target.pending_request_id,
+                              sender_id: target.id,
+                              username: target.username,
+                              email: target.email,
+                              avatar_color: target.avatar_color,
+                              created_at: Date.now(),
+                            },
+                            'accept'
+                          )
+                        }
+                      >
+                        <Text style={styles.acceptMiniText}>Принять запрос</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity
+                        style={[
+                          styles.sendReqBtn,
+                          pendingActionId === target.id && styles.btnDisabled,
+                        ]}
+                        onPress={() => handleSendRequest(target)}
+                        disabled={pendingActionId === target.id}
+                      >
+                        {pendingActionId === target.id ? (
+                          <ActivityIndicator size="small" color="#ffffff" />
+                        ) : (
+                          <>
+                            <FontAwesome5 name="paper-plane" size={12} color="#ffffff" />
+                            <Text style={styles.sendReqText}>Отправить запрос</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
       </View>
 
-      {/* Friends List */}
+      {/* 2. Incoming Friend Requests Section */}
+      {incomingRequests.length > 0 && (
+        <View style={styles.incomingCard}>
+          <View style={styles.incomingHeaderRow}>
+            <View style={styles.incomingTag}>
+              <Ionicons name="mail-unread" size={14} color="#38bdf8" />
+              <Text style={styles.incomingTagText}>
+                ВХОДЯЩИЕ ЗАПРОСЫ В ДРУЗЬЯ ({incomingRequests.length})
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.incomingList}>
+            {incomingRequests.map((req) => (
+              <View key={req.id} style={styles.incomingItem}>
+                <Avatar name={req.username} color={req.avatar_color} size={46} />
+                <View style={styles.incomingInfo}>
+                  <Text style={styles.incomingUsername}>@{req.username}</Text>
+                  {(Boolean(req.university) || Boolean(req.faculty) || Boolean(req.course)) && (
+                    <Text style={styles.incomingSub} numberOfLines={1}>
+                      🎓 {[req.university, req.faculty, req.course].filter(Boolean).join(' • ')}
+                    </Text>
+                  )}
+                  <Text style={styles.incomingTime}>Хочет добавить вас в друзья</Text>
+                </View>
+
+                <View style={styles.incomingBtns}>
+                  <TouchableOpacity
+                    style={[styles.acceptBtn, pendingActionId === req.id && styles.btnDisabled]}
+                    onPress={() => handleRespondRequest(req, 'accept')}
+                    disabled={pendingActionId === req.id}
+                  >
+                    <Ionicons name="checkmark" size={16} color="#ffffff" />
+                    <Text style={styles.btnTextSmall}>Принять</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.declineBtn, pendingActionId === req.id && styles.btnDisabled]}
+                    onPress={() => handleRespondRequest(req, 'decline')}
+                    disabled={pendingActionId === req.id}
+                  >
+                    <Ionicons name="close" size={16} color="#f87171" />
+                    <Text style={styles.declineTextSmall}>Отклонить</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {/* 3. My Friends List */}
       <View style={styles.listSection}>
         <View style={styles.listHeaderRow}>
           <Text style={styles.listTitle}>МОИ ДРУЗЬЯ ({friends.length})</Text>
-          <TouchableOpacity onPress={loadFriends} style={styles.refreshIconBtn}>
+          <TouchableOpacity onPress={loadData} style={styles.refreshIconBtn}>
             <Ionicons name="reload" size={16} color="#94a3b8" />
           </TouchableOpacity>
         </View>
@@ -171,7 +384,7 @@ export const FriendsScreen: React.FC<FriendsScreenProps> = ({
             <FontAwesome5 name="user-friends" size={44} color="#334155" />
             <Text style={styles.emptyTitle}>Список друзей пуст</Text>
             <Text style={styles.emptySubtitle}>
-              Найдите своих однокурсников по их уникальному @username и добавляйте в друзья, чтобы быстро приглашать их в комнаты Мафии!
+              Найдите однокурсников в строке поиска выше и отправьте им запрос в друзья!
             </Text>
           </View>
         ) : (
@@ -294,22 +507,211 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 10,
   },
-  addBtn: {
+  searchBtn: {
     backgroundColor: '#6366f1',
     borderRadius: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  addBtnText: {
+  searchBtnText: {
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '800',
   },
-  btnDisabled: {
-    opacity: 0.6,
+  searchResultsContainer: {
+    marginTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#1e293b',
+    paddingTop: 14,
+  },
+  resultsHeader: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 10,
+  },
+  noResultsBox: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    gap: 6,
+  },
+  noResultsText: {
+    color: '#64748b',
+    fontSize: 13,
+  },
+  resultsList: {
+    gap: 10,
+  },
+  searchedItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#090d16',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    gap: 12,
+  },
+  searchedInfo: {
+    flex: 1,
+  },
+  searchedUsername: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  searchedSub: {
+    color: '#38bdf8',
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  sendReqBtn: {
+    backgroundColor: '#3b82f6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  sendReqText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  alreadyFriendBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  alreadyFriendText: {
+    color: '#10b981',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  pendingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  pendingBadgeText: {
+    color: '#f59e0b',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  acceptMiniBtn: {
+    backgroundColor: '#10b981',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  acceptMiniText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  incomingCard: {
+    backgroundColor: '#131b2e',
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: '#38bdf8',
+    marginBottom: 20,
+  },
+  incomingHeaderRow: {
+    marginBottom: 12,
+  },
+  incomingTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  incomingTagText: {
+    color: '#38bdf8',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  incomingList: {
+    gap: 10,
+  },
+  incomingItem: {
+    backgroundColor: '#090d16',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  incomingInfo: {
+    flex: 1,
+  },
+  incomingUsername: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  incomingSub: {
+    color: '#38bdf8',
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  incomingTime: {
+    color: '#94a3b8',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  incomingBtns: {
+    flexDirection: 'column',
+    gap: 6,
+  },
+  acceptBtn: {
+    backgroundColor: '#10b981',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  btnTextSmall: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  declineBtn: {
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.2)',
+  },
+  declineTextSmall: {
+    color: '#f87171',
+    fontSize: 11,
+    fontWeight: '700',
   },
   listSection: {
     marginBottom: 30,
@@ -414,5 +816,8 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     fontSize: 13,
     marginTop: 10,
+  },
+  btnDisabled: {
+    opacity: 0.6,
   },
 });

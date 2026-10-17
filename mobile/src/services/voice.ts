@@ -26,9 +26,9 @@ type VoipBridgeSender = (command: any) => void;
 
 class RealtimeVoIPService {
   private micMode: MicMode = 'open_mic';
-  private isMicMuted: boolean = false;
+  private isMicMuted: boolean = true; // Default OFF/MUTED upon entering lobby/room
   private channel: VoiceChannel = 'all';
-  private isSpeakerMuted: boolean = false;
+  private isSpeakerMuted: boolean = true; // Default OFF/MUTED upon entering lobby/room
   private speakerChannel: 'all' | 'team' = 'all';
   private localMutedPlayerIds: Set<string> = new Set();
   private playerVolumes: Map<string, number> = new Map();
@@ -107,14 +107,45 @@ class RealtimeVoIPService {
 
   public registerBridge(sender: VoipBridgeSender) {
     this.bridgeSender = sender;
-    // Send current initial state to bridge
-    this.sendBridgeCommand({ type: 'set_mic_muted', muted: this.isMicMuted });
-    this.sendBridgeCommand({ type: 'set_speaker_muted', muted: this.isSpeakerMuted });
-    this.sendBridgeCommand({ type: 'set_channel', channel: this.channel });
+    this.syncToBridge();
   }
 
   public unregisterBridge() {
     this.bridgeSender = null;
+  }
+
+  public syncToBridge() {
+    this.sendBridgeCommand({ type: 'set_mic_muted', muted: this.isMicMuted });
+    this.sendBridgeCommand({ type: 'set_speaker_muted', muted: this.isSpeakerMuted });
+    this.sendBridgeCommand({ type: 'set_channel', channel: this.channel });
+    this.localMutedPlayerIds.forEach((pid) => {
+      this.sendBridgeCommand({ type: 'mute_player', playerId: pid, muted: true });
+    });
+    this.playerVolumes.forEach((vol, pid) => {
+      this.sendBridgeCommand({ type: 'set_player_volume', playerId: pid, volume: vol });
+    });
+  }
+
+  /**
+   * Resets audio states to default MUTED/OFF when entering lobby or leaving room.
+   * Player must choose to unmute either mic or speaker at their own discretion.
+   */
+  public resetRoomState() {
+    this.isMicMuted = true;
+    this.isSpeakerMuted = true;
+    this.isTransmitting = false;
+    this.channel = 'all';
+    this.speakerChannel = 'all';
+    this.localMutedPlayerIds.clear();
+    this.speakingPlayerIds.clear();
+    this.activeSpeaker = null;
+    if (this.streamTimer) {
+      clearInterval(this.streamTimer);
+      this.streamTimer = null;
+    }
+    this.streamingSeconds = 0;
+    this.syncToBridge();
+    this.notify();
   }
 
   private sendBridgeCommand(cmd: any) {
@@ -209,10 +240,6 @@ class RealtimeVoIPService {
       this.isMicMuted = true;
       this.isTransmitting = false;
       this.sendBridgeCommand({ type: 'set_mic_muted', muted: true });
-    } else {
-      this.isMicMuted = false;
-      this.isTransmitting = true;
-      this.sendBridgeCommand({ type: 'set_mic_muted', muted: false });
     }
     this.notify();
   }

@@ -89,3 +89,18 @@ class RemoveFriendRequest(BaseModel):
 class InviteFriendRequest(BaseModel):
     sender_user_id: str
     friend_user_id: str
+
+class SendFriendRequestModel(BaseModel):
+    sender_id: str
+    recipient_id: str
+
+class RespondFriendRequestModel(BaseModel):
+    request_id: int
+    recipient_id: str
+    action: str  # 'accept' or 'decline'
+
+class MuteInviteModel(BaseModel):
+    user_id: str
+    room_code: str
+    duration_seconds: int = 60
+

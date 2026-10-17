@@ -42,30 +42,43 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({
     (function() {
       function checkGoogleAccount() {
         try {
+          var host = window.location.hostname;
+          var path = window.location.pathname;
           var url = window.location.href;
-          // Check if we reached Google account page or success redirect
-          if (url.indexOf('myaccount.google.com') !== -1 || url.indexOf('/accounts') !== -1) {
-            // Find email in Google profile elements
+
+          // Only check when successfully landed on myaccount or post-login page (NOT during initial form filling)
+          if (host === 'myaccount.google.com' || path.indexOf('/ManageAccount') !== -1 || (host === 'accounts.google.com' && path.indexOf('/b/') !== -1)) {
             var email = null;
             var name = null;
 
-            // Selector for Google account email
-            var emailNodes = document.querySelectorAll('[data-email], [aria-label*="@"], div');
-            for (var i = 0; i < emailNodes.length; i++) {
-              var node = emailNodes[i];
-              var attr = node.getAttribute('data-email') || node.getAttribute('aria-label') || '';
-              var match = attr.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);
-              if (match) {
-                email = match[0];
-                break;
+            // 1. Check data-email attribute
+            var emailAttrNode = document.querySelector('[data-email]');
+            if (emailAttrNode) {
+              email = emailAttrNode.getAttribute('data-email');
+            }
+
+            // 2. Check aria-label containing email
+            if (!email) {
+              var ariaNodes = document.querySelectorAll('[aria-label*="@"]');
+              for (var i = 0; i < ariaNodes.length; i++) {
+                var label = ariaNodes[i].getAttribute('aria-label') || '';
+                var match = label.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
+                if (match) {
+                  email = match[1];
+                  var nameMatch = label.match(/Google (?:Account|аккаунт):?\\s*([^(]+)/i);
+                  if (nameMatch && nameMatch[1]) {
+                    name = nameMatch[1].trim();
+                  }
+                  break;
+                }
               }
             }
 
+            // 3. Try body text search for valid google email
             if (!email) {
-              // Try body text search for valid google email
-              var bodyMatch = document.body.innerText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);
+              var bodyMatch = document.body.innerText.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
               if (bodyMatch) {
-                email = bodyMatch[0];
+                email = bodyMatch[1];
               }
             }
 
@@ -73,14 +86,14 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({
               window.ReactNativeWebView.postMessage(JSON.stringify({
                 type: 'GOOGLE_AUTH_SUCCESS',
                 email: email.trim().toLowerCase(),
-                name: document.title || ''
+                name: name || document.title || ''
               }));
             }
           }
         } catch(e) {}
       }
 
-      setInterval(checkGoogleAccount, 1000);
+      setInterval(checkGoogleAccount, 800);
       checkGoogleAccount();
     })();
     true;
@@ -127,9 +140,14 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({
             <AntDesign name="google" size={20} color="#ea4335" />
             <Text style={styles.topBarTitle}>Вход с аккаунтом Google</Text>
           </View>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Ionicons name="close" size={24} color="#94a3b8" />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <TouchableOpacity onPress={() => webViewRef.current?.reload()} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="reload" size={18} color="#94a3b8" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="close" size={24} color="#94a3b8" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Loading Indicator */}

@@ -54,6 +54,19 @@ export const RoomInviteNotificationBanner: React.FC<RoomInviteNotificationBanner
     setCurrentInvite(null);
   };
 
+  const handleMuteMinute = () => {
+    if (currentUser && currentInvite) {
+      authService.muteRoomInvitesMinute(
+        serverHost,
+        serverPort,
+        currentInvite.id,
+        currentUser.id,
+        currentInvite.room_code
+      );
+    }
+    setCurrentInvite(null);
+  };
+
   return (
     <Modal visible={true} transparent animationType="fade">
       <View style={styles.overlay}>
@@ -85,15 +98,25 @@ export const RoomInviteNotificationBanner: React.FC<RoomInviteNotificationBanner
             Ваш друг зовёт вас присоединиться к партии в Мафию прямо сейчас!
           </Text>
 
-          <View style={styles.btnRow}>
-            <TouchableOpacity style={styles.declineBtn} onPress={handleDecline}>
-              <Text style={styles.declineBtnText}>Отклонить</Text>
-            </TouchableOpacity>
-
+          <View style={styles.btnColumn}>
+            {/* 1. Enter Room */}
             <TouchableOpacity style={styles.acceptBtn} onPress={handleAccept}>
               <Ionicons name="enter-outline" size={18} color="#ffffff" />
               <Text style={styles.acceptBtnText}>Войти в игру</Text>
             </TouchableOpacity>
+
+            <View style={styles.btnRow}>
+              {/* 2. Simple Decline */}
+              <TouchableOpacity style={styles.declineBtn} onPress={handleDecline}>
+                <Text style={styles.declineBtnText}>Отклонить</Text>
+              </TouchableOpacity>
+
+              {/* 3. Decline for 1 Minute */}
+              <TouchableOpacity style={styles.muteBtn} onPress={handleMuteMinute}>
+                <Ionicons name="timer-outline" size={15} color="#f59e0b" />
+                <Text style={styles.muteBtnText}>Отклонить на минуту</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </View>
@@ -177,33 +200,57 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginBottom: 20,
   },
+  btnColumn: {
+    width: '100%',
+    gap: 10,
+  },
   btnRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     width: '100%',
   },
   declineBtn: {
     flex: 1,
     backgroundColor: '#1e293b',
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
   },
   declineBtnText: {
     color: '#94a3b8',
-    fontSize: 14,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  muteBtn: {
+    flex: 1.4,
+    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+    paddingVertical: 13,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.3)',
+  },
+  muteBtnText: {
+    color: '#fbbf24',
+    fontSize: 12,
     fontWeight: '700',
   },
   acceptBtn: {
-    flex: 1.5,
+    width: '100%',
     backgroundColor: '#10b981',
     paddingVertical: 14,
     borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     shadowColor: '#10b981',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
@@ -212,7 +259,7 @@ const styles = StyleSheet.create({
   },
   acceptBtnText: {
     color: '#ffffff',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.5,
   },

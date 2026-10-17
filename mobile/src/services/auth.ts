@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { UserProfile, FriendUser } from '../types';
+import { UserProfile, FriendUser, SearchedUser, IncomingFriendRequest } from '../types';
 import { buildHttpUrl } from '../constants';
 
 const USER_SESSION_KEY = '@campus_party_user_session';
@@ -111,29 +111,116 @@ export const authService = {
     return data.friends || [];
   },
 
-  async addFriend(
+  async searchUsers(
     serverHost: string,
     serverPort: string,
-    userId: string,
-    friendUsername: string
-  ): Promise<FriendUser> {
-    const url = buildHttpUrl(serverHost, serverPort, '/api/friends/add');
+    query: string,
+    currentUserId: string
+  ): Promise<SearchedUser[]> {
+    const url = buildHttpUrl(
+      serverHost,
+      serverPort,
+      `/api/users/search?q=${encodeURIComponent(query.trim())}&current_user_id=${encodeURIComponent(currentUserId)}`
+    );
+    const res = await fetch(url, {
+      headers: { 'ngrok-skip-browser-warning': '1' },
+    });
+    if (!res.ok) {
+      throw new Error('Ошибка поиска пользователей');
+    }
+    const data = await res.json();
+    return data.users || [];
+  },
+
+  async sendFriendRequest(
+    serverHost: string,
+    serverPort: string,
+    senderId: string,
+    recipientId: string
+  ): Promise<any> {
+    const url = buildHttpUrl(serverHost, serverPort, '/api/friends/request');
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'ngrok-skip-browser-warning': '1',
       },
-      body: JSON.stringify({ user_id: userId, friend_username: friendUsername.trim() }),
+      body: JSON.stringify({ sender_id: senderId, recipient_id: recipientId }),
     });
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to add friend');
+      throw new Error(err.detail || 'Не удалось отправить запрос в друзья');
     }
 
+    return await res.json();
+  },
+
+  async getIncomingFriendRequests(
+    serverHost: string,
+    serverPort: string,
+    userId: string
+  ): Promise<IncomingFriendRequest[]> {
+    const url = buildHttpUrl(serverHost, serverPort, `/api/friends/requests/incoming/${userId}`);
+    const res = await fetch(url, {
+      headers: { 'ngrok-skip-browser-warning': '1' },
+    });
+    if (!res.ok) {
+      throw new Error('Ошибка загрузки входящих запросов');
+    }
     const data = await res.json();
-    return data.friend;
+    return data.requests || [];
+  },
+
+  async respondToFriendRequest(
+    serverHost: string,
+    serverPort: string,
+    requestId: number,
+    recipientId: string,
+    action: 'accept' | 'decline'
+  ): Promise<any> {
+    const url = buildHttpUrl(serverHost, serverPort, '/api/friends/requests/respond');
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': '1',
+      },
+      body: JSON.stringify({
+        request_id: requestId,
+        recipient_id: recipientId,
+        action,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Не удалось ответить на запрос');
+    }
+
+    return await res.json();
+  },
+
+  async muteRoomInvitesMinute(
+    serverHost: string,
+    serverPort: string,
+    invitationId: number,
+    userId: string,
+    roomCode: string
+  ): Promise<void> {
+    const url = buildHttpUrl(serverHost, serverPort, `/api/invitations/${invitationId}/mute_minute`);
+    await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': '1',
+      },
+      body: JSON.stringify({
+        user_id: userId,
+        room_code: roomCode,
+        duration_seconds: 60,
+      }),
+    }).catch(() => {});
   },
 
   async removeFriend(

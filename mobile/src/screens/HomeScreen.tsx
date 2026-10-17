@@ -223,7 +223,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.topRow}>
                 <View style={styles.studentBadge}>
                   <Text style={styles.studentBadgeText}>
-                    🎓 {user.university ? user.university : 'Студент'}
+                    🎮 {user.university ? user.university : 'Игрок'}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -234,8 +234,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.title}>CAMPUS MAFIA</Text>
-              <Text style={styles.subtitle}>Голосовая ролевая игра для студентов и однокурсников</Text>
+              <Text style={styles.title}>MAFIA ONLINE</Text>
+              <Text style={styles.subtitle}>Голосовая ролевая игра для компании друзей</Text>
             </View>
 
             {/* Server Configuration */}
@@ -330,9 +330,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.gameItem}>
                 <FontAwesome5 name="user-secret" size={24} color="#ef4444" />
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.gameItemName}>Кампус Мафия (Голос & Чат)</Text>
+                  <Text style={styles.gameItemName}>Мафия Онлайн (Голос & Чат)</Text>
                   <Text style={styles.gameItemDesc}>
-                    Комиссар (проверка/выстрел), Дон Мафии, Доктор, Джэстер и Призрачный режим для выбывших студентов!
+                    Комиссар (проверка/выстрел), Дон Мафии, Доктор, Джэстер и Призрачный режим для выбывших игроков!
                   </Text>
                 </View>
               </View>

@@ -6,13 +6,16 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Quer
 from fastapi.middleware.cors import CORSMiddleware
 from .models import (
     Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType,
-    GoogleLoginRequest, UpdateProfileRequest, AddFriendRequest, RemoveFriendRequest, InviteFriendRequest
+    GoogleLoginRequest, UpdateProfileRequest, AddFriendRequest, RemoveFriendRequest, InviteFriendRequest,
+    SendFriendRequestModel, RespondFriendRequestModel, MuteInviteModel
 )
 from .rooms import room_manager
 from .db import (
     init_db, get_or_create_google_user, get_user_by_id, update_user_profile,
     search_users, get_friends, add_friend_by_username, remove_friend,
-    create_room_invitation, get_pending_invitations_for_user, dismiss_room_invitation
+    create_room_invitation, get_pending_invitations_for_user, dismiss_room_invitation,
+    search_users_for_friend_request, send_friend_request, get_incoming_friend_requests,
+    respond_to_friend_request, mute_room_invites_for_minute, is_room_invite_muted
 )
 from .auth import verify_google_token
 
@@ -82,12 +85,12 @@ async def google_login(req: GoogleLoginRequest):
         print(f"Error in google_login: {e}")
         raise HTTPException(status_code=400, detail=f"Authentication error: {str(e)}")
 
-@app.get("/api/users/{user_id}")
-def get_user_profile(user_id: str):
-    user = get_user_by_id(user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return {"status": "ok", "user": user}
+@app.get("/api/users/search")
+def search_student_users(q: str = Query("", min_length=1), current_user_id: str = ""):
+    if not q or len(q.strip()) < 1:
+        return {"users": []}
+    users = search_users_for_friend_request(q.strip(), current_user_id)
+    return {"users": users}
 
 @app.put("/api/users/profile")
 def update_profile(req: UpdateProfileRequest):
@@ -104,12 +107,12 @@ def update_profile(req: UpdateProfileRequest):
         raise HTTPException(status_code=400, detail=err)
     return {"status": "ok", "user": updated}
 
-@app.get("/api/users/search")
-def search_student_users(q: str = Query("", min_length=1), current_user_id: str = ""):
-    if not q or len(q.strip()) < 1:
-        return {"users": []}
-    users = search_users(q.strip(), current_user_id)
-    return {"users": users}
+@app.get("/api/users/{user_id}")
+def get_user_profile(user_id: str):
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "ok", "user": user}
 
 # --- FRIENDS ENDPOINTS ---
 
@@ -120,14 +123,48 @@ def list_friends(user_id: str):
         f["is_online"] = room_manager.is_user_online(f["id"])
     return {"friends": friends}
 
-@app.post("/api/friends/add")
-def add_friend(req: AddFriendRequest):
-    ok, err, friend = add_friend_by_username(req.user_id, req.friend_username)
+@app.post("/api/friends/request")
+async def send_friend_request_endpoint(req: SendFriendRequestModel):
+    ok, err, result = send_friend_request(req.sender_id, req.recipient_id)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
-    friend_dict = dict(friend)
-    friend_dict["is_online"] = room_manager.is_user_online(friend_dict["id"])
-    return {"status": "ok", "friend": friend_dict}
+
+    # Deliver real-time notification to recipient if online
+    if not result.get("auto_accepted"):
+        await room_manager.send_to_user(req.recipient_id, {
+            "type": "friend_request_received",
+            "request_id": result["request_id"],
+            "sender": result["sender"]
+        })
+    else:
+        # Both became friends automatically
+        await room_manager.send_to_user(req.recipient_id, {
+            "type": "friend_request_responded",
+            "action": "accepted",
+            "friend": result["sender"]
+        })
+
+    return {"status": "ok", "result": result}
+
+@app.get("/api/friends/requests/incoming/{user_id}")
+def get_incoming_requests(user_id: str):
+    reqs = get_incoming_friend_requests(user_id)
+    return {"requests": reqs}
+
+@app.post("/api/friends/requests/respond")
+async def respond_friend_request_endpoint(req: RespondFriendRequestModel):
+    ok, err, result = respond_to_friend_request(req.request_id, req.recipient_id, req.action)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+
+    # Send real-time notification to the original sender
+    await room_manager.send_to_user(result["sender_id"], {
+        "type": "friend_request_responded",
+        "action": result["action"],  # 'accepted' or 'declined'
+        "friend": result["friend"]
+    })
+
+    return {"status": "ok", "result": result}
 
 @app.post("/api/friends/remove")
 def remove_friend_endpoint(req: RemoveFriendRequest):
@@ -146,6 +183,11 @@ async def invite_friend_to_room(code: str, req: InviteFriendRequest):
     sender = get_user_by_id(req.sender_user_id)
     if not sender:
         raise HTTPException(status_code=404, detail="Sender user not found")
+
+    # Check if recipient has muted invites for this room
+    is_muted, remaining = is_room_invite_muted(req.friend_user_id, room_code)
+    if is_muted:
+        raise HTTPException(status_code=400, detail=f"Игрок временно отключил приглашения (подождите {remaining} сек.)")
 
     inv_id = create_room_invitation(req.sender_user_id, req.friend_user_id, room_code)
 
@@ -175,6 +217,12 @@ def get_invitations(user_id: str):
 def dismiss_invite(invitation_id: int, user_id: str):
     dismiss_room_invitation(invitation_id, user_id)
     return {"status": "ok"}
+
+@app.post("/api/invitations/{invitation_id}/mute_minute")
+def mute_invite_minute(invitation_id: int, req: MuteInviteModel):
+    dismiss_room_invitation(invitation_id, req.user_id)
+    mute_room_invites_for_minute(req.user_id, req.room_code, req.duration_seconds)
+    return {"status": "ok", "muted_seconds": req.duration_seconds}
 
 # --- USER PRESENCE WEBSOCKET ---
 

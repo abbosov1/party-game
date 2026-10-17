@@ -104,7 +104,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>ПРОФИЛЬ СТУДЕНТА</Text>
+        <Text style={styles.title}>ПРОФИЛЬ ИГРОКА</Text>
         <Text style={styles.subtitle}>Персональные данные и настройки аккаунта</Text>
       </View>
 

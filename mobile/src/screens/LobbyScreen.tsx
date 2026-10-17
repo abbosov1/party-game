@@ -41,6 +41,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showInviteModal, setShowInviteModal] = useState(false);
 
   useEffect(() => {
+    // Reset mic and speaker to default MUTED/OFF when entering lobby
+    voiceService.resetRoomState();
     return voiceService.subscribe(setVoiceState);
   }, []);
 
@@ -61,7 +63,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleShareCode = async () => {
     try {
       await Share.share({
-        message: `Присоединяйся к игре в Мафию! Открой Campus Games и введи код комнаты: ${lobbyState.room_code}`,
+        message: `Присоединяйся к игре в Мафию! Открой Mafia Online и введи код комнаты: ${lobbyState.room_code}`,
       });
     } catch (err: any) {
       console.log('Error sharing:', err.message);
@@ -90,7 +92,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     if (!canStart) {
       Alert.alert(
         'Нужно больше игроков',
-        `Для начала игры в Мафию требуется минимум 3 студента. Сейчас в комнате: ${playersCount}. Пригласите друзей по коду: ${lobbyState.room_code}`
+        `Для начала игры в Мафию требуется минимум 3 игрока. Сейчас в комнате: ${playersCount}. Пригласите друзей по коду: ${lobbyState.room_code}`
       );
       return;
     }
@@ -140,7 +142,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <FontAwesome5 name="user-secret" size={26} color="#ef4444" />
           </View>
           <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.gameTitle}>КАМПУС МАФИЯ</Text>
+            <Text style={styles.gameTitle}>МАФИЯ</Text>
             <Text style={styles.gameSubtitle}>
               Комиссар (проверка/выстрел), Дон, Доктор, Джэстер и голосовой чат
             </Text>
@@ -151,7 +153,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <View style={styles.playersSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
-              СТУДЕНТЫ В КОМНАТЕ ({playersCount}/30)
+              ИГРОКИ В КОМНАТЕ ({playersCount}/30)
             </Text>
           </View>
 

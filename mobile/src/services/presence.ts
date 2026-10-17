@@ -2,10 +2,14 @@ import { RoomInvitation } from '../types';
 import { buildWsUrl } from '../constants';
 
 type PresenceListener = (invitation: RoomInvitation) => void;
+type FriendRequestListener = (req: { request_id: number; sender: any }) => void;
+type FriendResponseListener = (resp: { action: 'accepted' | 'declined'; friend: any }) => void;
 
 class PresenceService {
   private socket: WebSocket | null = null;
   private listeners: Set<PresenceListener> = new Set();
+  private friendRequestListeners: Set<FriendRequestListener> = new Set();
+  private friendResponseListeners: Set<FriendResponseListener> = new Set();
   private currentUserId: string | null = null;
   private serverHost: string = '';
   private serverPort: string = '';
@@ -16,6 +20,20 @@ class PresenceService {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  subscribeFriendRequest(listener: FriendRequestListener): () => void {
+    this.friendRequestListeners.add(listener);
+    return () => {
+      this.friendRequestListeners.delete(listener);
+    };
+  }
+
+  subscribeFriendResponse(listener: FriendResponseListener): () => void {
+    this.friendResponseListeners.add(listener);
+    return () => {
+      this.friendResponseListeners.delete(listener);
     };
   }
 
@@ -59,6 +77,18 @@ class PresenceService {
               avatar_color: data.sender.avatar_color,
             };
             this.notifyListeners(invitation);
+          } else if (data.type === 'friend_request_received') {
+            this.friendRequestListeners.forEach((fn) => {
+              try {
+                fn(data);
+              } catch (e) {}
+            });
+          } else if (data.type === 'friend_request_responded') {
+            this.friendResponseListeners.forEach((fn) => {
+              try {
+                fn(data);
+              } catch (e) {}
+            });
           } else if (data.type === 'pending_invitations' && Array.isArray(data.invitations)) {
             // Pick most recent invitation if any
             if (data.invitations.length > 0) {

@@ -32,20 +32,13 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
     voiceService.toggleMicMute();
   };
 
-  // Quick Speaker Toggle (All -> Team -> Mute All)
+  // Quick Speaker Toggle (Tap to Mute / Tap to Hear)
   const handleSpeakerPress = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch (e) {}
 
-    if (voiceState.isSpeakerMuted) {
-      voiceService.toggleMasterSpeaker(); // Unmute
-      voiceService.setSpeakerChannel('all');
-    } else if (voiceState.speakerChannel === 'all') {
-      voiceService.setSpeakerChannel('team');
-    } else {
-      voiceService.toggleMasterSpeaker(); // Mute All
-    }
+    voiceService.toggleMasterSpeaker();
   };
 
   // Quick Channel Toggle (All <-> Team)
@@ -95,23 +88,18 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
           </View>
         </TouchableOpacity>
 
-        {/* 2. Speaker Control */}
+        {/* 2. Speaker Control: Live Hear Toggle */}
         <TouchableOpacity
           style={[
             styles.hudBtn,
+            !voiceState.isSpeakerMuted && styles.hudBtnSpeakerActive,
             voiceState.isSpeakerMuted && styles.hudBtnMuted,
           ]}
           onPress={handleSpeakerPress}
           activeOpacity={0.7}
         >
           <Ionicons
-            name={
-              voiceState.isSpeakerMuted
-                ? 'volume-mute'
-                : voiceState.speakerChannel === 'team'
-                ? 'people'
-                : 'volume-high'
-            }
+            name={voiceState.isSpeakerMuted ? 'volume-mute' : 'volume-high'}
             size={18}
             color={voiceState.isSpeakerMuted ? '#ef4444' : '#38bdf8'}
           />
@@ -119,16 +107,15 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
             <Text
               style={[
                 styles.btnTitle,
+                !voiceState.isSpeakerMuted && { color: '#38bdf8' },
                 voiceState.isSpeakerMuted && { color: '#ef4444' },
               ]}
             >
-              {voiceState.isSpeakerMuted
-                ? 'MUTED'
-                : voiceState.speakerChannel === 'team'
-                ? 'TEAM'
-                : 'ALL'}
+              {voiceState.isSpeakerMuted ? 'MUTED' : 'LIVE'}
             </Text>
-            <Text style={styles.btnSub}>SPEAKER</Text>
+            <Text style={styles.btnSub}>
+              {voiceState.isSpeakerMuted ? 'TAP TO HEAR' : 'SPEAKER ON'}
+            </Text>
           </View>
         </TouchableOpacity>
 
@@ -216,6 +203,10 @@ const styles = StyleSheet.create({
   hudBtnActive: {
     backgroundColor: 'rgba(16, 185, 129, 0.2)',
     borderColor: '#10b981',
+  },
+  hudBtnSpeakerActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+    borderColor: '#38bdf8',
   },
   hudBtnMuted: {
     backgroundColor: 'rgba(239, 68, 68, 0.1)',

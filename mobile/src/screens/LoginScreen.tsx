@@ -119,11 +119,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* App Branding */}
       <View style={styles.brandContainer}>
         <View style={styles.logoCircle}>
-          <FontAwesome5 name="university" size={38} color="#6366f1" />
+          <FontAwesome5 name="user-secret" size={38} color="#6366f1" />
         </View>
-        <Text style={styles.title}>CAMPUS GAMES</Text>
+        <Text style={styles.title}>MAFIA ONLINE</Text>
         <Text style={styles.subtitle}>
-          Мафия и голосовые игры для однокурсников и друзей
+          Мафия и голосовые игры для компании друзей
         </Text>
       </View>
 
@@ -131,7 +131,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Вход в аккаунт</Text>
         <Text style={styles.cardSubtitle}>
-          Войдите через Google, чтобы привязать свой профиль студента, синхронизировать список друзей и получать приглашения в комнаты.
+          Войдите через Google, чтобы привязать свой игровой профиль, синхронизировать список друзей и получать приглашения в комнаты.
         </Text>
 
         <TouchableOpacity
