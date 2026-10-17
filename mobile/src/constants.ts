@@ -28,7 +28,7 @@ export const getAutoServerHost = (): string => {
   }
 
   // 4. Fallback to active Wi-Fi IP
-  return '10.18.8.209';
+  return '192.168.0.160';
 };
 
 export const DEFAULT_PORT = '8001';
