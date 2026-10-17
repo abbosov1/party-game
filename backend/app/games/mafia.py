@@ -323,13 +323,13 @@ class CampusMafiaGame(BaseGame):
             self.current_night_casualty_index = 0
             self.night_casualty = self.night_casualties[0]
             victim_names = ", ".join(self.players[vid].nickname for vid in self.night_casualties if vid in self.players)
-            self.last_announcement = f"Tragedy on campus! Eliminated last night: {victim_names}."
+            self.last_announcement = f"Tragedy in the city! Eliminated last night: {victim_names}."
         else:
             self.night_casualties = []
             self.current_night_casualty_index = 0
             self.night_casualty = None
             if mafia_target and mafia_target == effective_doctor_shield:
-                self.last_announcement = "The night was perilous, but the Doctor successfully shielded a student from the attack!"
+                self.last_announcement = "The night was perilous, but the Doctor successfully shielded a citizen from the attack!"
             else:
                 self.last_announcement = "The night was peaceful. No casualties reported."
 
@@ -347,7 +347,7 @@ class CampusMafiaGame(BaseGame):
                 vote_counts[target_id] = vote_counts.get(target_id, 0) + 1
 
         if not vote_counts:
-            self.last_announcement = "No suspects were nominated by the students."
+            self.last_announcement = "No suspects were nominated by the players."
             self.defense_candidates = []
             self._start_night()
             return
@@ -387,7 +387,7 @@ class CampusMafiaGame(BaseGame):
             
             elim_name = self.players[eliminated_id].nickname
             role = self.roles[eliminated_id]
-            self.last_announcement = f"By student court decision, {elim_name} was expelled! Role: {role.value.upper()}."
+            self.last_announcement = f"By city court decision, {elim_name} was executed! Role: {role.value.upper()}."
 
             if role == MafiaRole.JESTER:
                 self.winner = "jester"
@@ -401,7 +401,7 @@ class CampusMafiaGame(BaseGame):
             self.phase_ends_at = time.time() + 60.0
         else:
             self.day_casualty = None
-            self.last_announcement = "The vote was tied or inconclusive. No one was expelled today."
+            self.last_announcement = "The vote was tied or inconclusive. No one was executed today."
             if not self._check_win_condition():
                 self.round_number += 1
                 self._check_afk_penalties()
@@ -417,7 +417,7 @@ class CampusMafiaGame(BaseGame):
                     self.afk_cycles[pid] += 1
                     if self.afk_cycles[pid] >= 2:
                         self.alive[pid] = False
-                        msg = f"Student {self.players[pid].nickname} was removed due to inactivity (AFK penalty)."
+                        msg = f"Player {self.players[pid].nickname} was removed due to inactivity (AFK penalty)."
                         self.last_announcement = msg
                 else:
                     self.afk_cycles[pid] = 0
@@ -491,18 +491,18 @@ class CampusMafiaGame(BaseGame):
                     self.doctor_self_heals_used += 1
 
                 if target_id == self.last_doctor_target:
-                    return {"status": "error", "message": "Cannot heal the same student two nights in a row!"}
+                    return {"status": "error", "message": "Cannot heal the same player two nights in a row!"}
 
                 self.doctor_target = target_id
                 return {"status": "ok", "action": "doctor_healed", "target_id": target_id}
 
-            # 3. SHERIFF / INVESTIGATOR (Option A: Check alignment, Option B: Kill)
+            # 3. SHERIFF / KOMISSAR (Option A: Check alignment, Option B: Kill)
             elif role == MafiaRole.SHERIFF:
                 if self.sheriff_action is not None:
-                    return {"status": "error", "message": "Investigator has already taken their action tonight!"}
+                    return {"status": "error", "message": "Komissar (Sheriff) has already taken their action tonight!"}
 
                 if not target_id or target_id == player_id or not self.alive.get(target_id):
-                    return {"status": "error", "message": "Invalid target student!"}
+                    return {"status": "error", "message": "Invalid target player!"}
 
                 target_name = self.players[target_id].nickname if target_id in self.players else "Target"
 

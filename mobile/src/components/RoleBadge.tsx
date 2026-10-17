@@ -18,57 +18,58 @@ export const RoleBadge: React.FC<RoleBadgeProps> = ({
     switch (r.toLowerCase()) {
       case 'don':
         return {
-          title: 'MAFIA DON',
-          team: 'BLACK TEAM (MAFIA)',
+          title: 'MAFIA DON (ДОН МАФИИ)',
+          team: 'BLACK TEAM (МАФИЯ)',
           color: '#dc2626',
           bgColor: 'rgba(220, 38, 38, 0.2)',
           icon: <FontAwesome5 name="crown" size={size === 'large' ? 32 : 14} color="#dc2626" />,
-          desc: 'Boss of the Mafia. Directs the night attacks and searches for the Investigator each night.',
+          desc: 'Boss of the Mafia. Directs the night attacks and searches for the Komissar (Sheriff) each night.',
         };
       case 'mafia':
         return {
-          title: 'MAFIA OPERATIVE',
-          team: 'BLACK TEAM (MAFIA)',
+          title: 'MAFIA (МАФИЯ)',
+          team: 'BLACK TEAM (МАФИЯ)',
           color: '#ef4444',
           bgColor: 'rgba(239, 68, 68, 0.15)',
           icon: <FontAwesome5 name="user-secret" size={size === 'large' ? 32 : 14} color="#ef4444" />,
-          desc: 'Votes with fellow Mafia at night to eliminate students. Poses as an honest student during day debates.',
+          desc: 'Knows accomplices. Votes at night to eliminate peaceful citizens. Poses as an honest citizen during day debates.',
         };
       case 'sheriff':
       case 'detective':
+      case 'komissar':
         return {
-          title: 'INVESTIGATOR (KOMISSAR)',
-          team: 'RED TEAM (CIVILIANS)',
+          title: 'KOMISSAR (ШЕРИФ)',
+          team: 'RED TEAM (МИРНЫЕ)',
           color: '#3b82f6',
           bgColor: 'rgba(59, 130, 246, 0.15)',
           icon: <FontAwesome5 name="shield-alt" size={size === 'large' ? 30 : 14} color="#3b82f6" />,
-          desc: 'Leader of the peaceful students. Can investigate a suspect each night to check alignment (Red vs Black) or take a lethal shot.',
+          desc: 'Leader of the peaceful citizens. Wakes up at night to check a suspect (Red vs Black) or fire a lethal shot.',
         };
       case 'doctor':
         return {
-          title: 'STUDENT DOCTOR',
-          team: 'RED TEAM (CIVILIANS)',
+          title: 'DOCTOR (ДОКТОР)',
+          team: 'RED TEAM (МИРНЫЕ)',
           color: '#10b981',
           bgColor: 'rgba(16, 185, 129, 0.15)',
           icon: <FontAwesome5 name="user-md" size={size === 'large' ? 32 : 14} color="#10b981" />,
-          desc: 'Heals one student each night. Can only heal yourself once per game. Cannot heal the same student two nights in a row.',
+          desc: 'Heals one player each night. Can heal yourself once per game. Cannot heal the same player two nights in a row.',
         };
       case 'jester':
         return {
-          title: 'THE JESTER',
-          team: 'NEUTRAL (SOLO)',
+          title: 'JESTER (ШУТ / МАНЬЯК)',
+          team: 'NEUTRAL (ОДИНОЧКА)',
           color: '#f59e0b',
           bgColor: 'rgba(245, 158, 11, 0.15)',
           icon: <MaterialCommunityIcons name="drama-masks" size={size === 'large' ? 34 : 16} color="#f59e0b" />,
-          desc: 'Your objective is to act suspicious and get voted out by the students during the day trial. If you are expelled, YOU WIN ALONE!',
+          desc: 'Your objective is to act suspicious and get voted out during the day trial. If you are executed, YOU WIN ALONE!',
         };
       default:
         return {
-          title: 'PEACEFUL STUDENT',
-          team: 'RED TEAM (CIVILIANS)',
+          title: 'CIVILIAN (МИРНЫЙ ЖИТЕЛЬ)',
+          team: 'RED TEAM (МИРНЫЕ)',
           color: '#8b5cf6',
           bgColor: 'rgba(139, 92, 246, 0.15)',
-          icon: <FontAwesome5 name="user-graduate" size={size === 'large' ? 30 : 14} color="#8b5cf6" />,
+          icon: <FontAwesome5 name="user-tie" size={size === 'large' ? 30 : 14} color="#8b5cf6" />,
           desc: 'Sleeps at night. Your primary weapons are logic, speech analysis, and voting during the daytime court.',
         };
     }

@@ -12,3 +12,13 @@ mobile/dist/
 # OS
 .DS_Store
 *.log
+
+# Databases & Local Data
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment
+.env
+.env.local
+

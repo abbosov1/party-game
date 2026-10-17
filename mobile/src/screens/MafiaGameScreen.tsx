@@ -33,7 +33,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
   gameState,
   myPlayerId,
   isHost,
-  roomCode = 'CAMPUS',
+  roomCode = 'MAFIA',
   serverHost = 'localhost',
   serverPort = '8001',
 }) => {
@@ -143,7 +143,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           title: 'MORNING REPORT',
           color: '#ef4444',
           icon: 'newspaper',
-          desc: 'Summary of nocturnal campus events',
+          desc: 'Summary of nocturnal events',
         };
       case 'last_word_night':
         return {
@@ -156,7 +156,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
       case 'day_discussion':
         return {
           step: 'STEP 5',
-          title: 'CAMPUS DEBATES',
+          title: 'DAY DEBATES',
           color: '#f59e0b',
           icon: 'comments',
           desc: 'Open discussion. Look for contradictions and suspicious claims!',
@@ -167,7 +167,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           title: 'VOTING & ACCUSATIONS',
           color: '#ec4899',
           icon: 'gavel',
-          desc: 'Tap a suspect to nominate them for the student tribunal',
+          desc: 'Tap a suspect to nominate them for the city court',
         };
       case 'day_defense':
         return {
@@ -175,23 +175,23 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           title: 'CANDIDATE DEFENSE',
           color: '#eab308',
           icon: 'shield-alt',
-          desc: 'The accused student delivers their defense speech',
+          desc: 'The accused player delivers their defense speech',
         };
       case 'day_revote':
         return {
           step: 'STEP 8',
-          title: 'EXPULSION VERDICT',
+          title: 'EXECUTION VERDICT',
           color: '#b91c1c',
           icon: 'skull',
-          desc: 'Final tribunal vote: confirm expulsion',
+          desc: 'Final court vote: confirm execution',
         };
       case 'last_word_day':
         return {
           step: 'STEP 9',
-          title: "EXPELLED STUDENT'S LAST WORDS",
+          title: "EXECUTED PLAYER'S LAST WORDS",
           color: '#7c3aed',
           icon: 'microphone-alt',
-          desc: 'The expelled student bids farewell to the campus',
+          desc: 'The executed player bids farewell to the players',
         };
       case 'game_over':
         return {
@@ -204,7 +204,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
       default:
         return {
           step: '',
-          title: 'CAMPUS MAFIA',
+          title: 'MAFIA ONLINE',
           color: '#ffffff',
           icon: 'gamepad',
           desc: '',
@@ -288,7 +288,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                 <MaterialCommunityIcons name="ghost" size={28} color="#c084fc" />
                 <Text style={styles.graveyardTitle}>You are in the Graveyard</Text>
                 <Text style={styles.graveyardDesc}>
-                  Living students cannot see your messages. Chat with fellow fallen spirits in Graveyard Chat!
+                  Living players cannot see your messages. Chat with fellow fallen spirits in Graveyard Chat!
                 </Text>
               </View>
             )}
@@ -325,11 +325,11 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                     })}
                 </View>
 
-                {/* DON SPECIAL ACTION: Search for Sheriff */}
+                {/* DON SPECIAL ACTION: Search for Komissar (Sheriff) */}
                 {gameState.my_role === 'don' && (
                   <View style={{ marginTop: 16 }}>
                     <Text style={[styles.actionPrompt, { color: '#fbbf24' }]}>
-                      DON ABILITY: SEARCH FOR THE INVESTIGATOR
+                      DON ABILITY: SEARCH FOR KOMISSAR (SHERIFF)
                     </Text>
                     <View style={styles.targetGrid}>
                       {alivePlayers
@@ -355,7 +355,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                                     { color: donRes === 'SHERIFF' ? '#10b981' : '#94a3b8' },
                                   ]}
                                 >
-                                  {donRes === 'SHERIFF' ? 'INVESTIGATOR!' : 'NOT INVESTIGATOR'}
+                                  {donRes === 'SHERIFF' ? 'KOMISSAR!' : 'NOT KOMISSAR'}
                                 </Text>
                               ) : (
                                 <Text style={styles.donSearchAction}>Inspect</Text>
@@ -369,7 +369,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               </View>
             )}
 
-            {/* 2. INVESTIGATOR (SHERIFF) 2-STEP WORKFLOW */}
+            {/* 2. KOMISSAR (SHERIFF) 2-STEP WORKFLOW */}
             {isAlive && gameState.my_role === 'sheriff' && (
               <View style={styles.actionCard}>
                 {gameState.sheriff_action ? (
@@ -386,7 +386,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                           </Text>
                         </Text>
                         <Text style={styles.lockedDetailDesc}>
-                          Your lethal shot is locked in! This student will be eliminated at dawn, exactly like a Mafia hit.
+                          Your lethal shot is locked in! This player will be eliminated at dawn, exactly like a Mafia hit.
                         </Text>
                       </View>
                     ) : (
@@ -419,11 +419,11 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                     </Text>
                   </View>
                 ) : (
-                  /* ACTIVE SELECTION: Choose only 1 student */
+                  /* ACTIVE SELECTION: Choose only 1 player */
                   <>
-                    <Text style={styles.actionPrompt}>INVESTIGATOR ACTION (SELECT 1 SUSPECT):</Text>
+                    <Text style={styles.actionPrompt}>KOMISSAR ACTION (SELECT 1 SUSPECT):</Text>
                     <Text style={styles.docRules}>
-                      Select only one student to either investigate their alignment or fire your lethal shot.
+                      Select only one player to either investigate their alignment or fire your lethal shot.
                     </Text>
 
                     <View style={styles.targetGrid}>
@@ -495,8 +495,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                             style={styles.optionBBtn}
                             onPress={() => {
                               Alert.alert(
-                                "Investigator's Lethal Shot",
-                                `Are you certain you want to shoot ${investigatorSelectedTarget.nickname}? This student will be eliminated at dawn, exactly like a Mafia hit!`,
+                                "Komissar's Lethal Shot",
+                                `Are you certain you want to shoot ${investigatorSelectedTarget.nickname}? This player will be eliminated at dawn, exactly like a Mafia hit!`,
                                 [
                                   { text: 'Cancel', style: 'cancel' },
                                   {
@@ -524,7 +524,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                           style={styles.cancelSelectionBtn}
                           onPress={() => setInvestigatorSelectedTarget(null)}
                         >
-                          <Text style={styles.cancelSelectionText}>Cancel / Choose Another Student</Text>
+                          <Text style={styles.cancelSelectionText}>Cancel / Choose Another Player</Text>
                         </TouchableOpacity>
                       </View>
                     )}
@@ -538,7 +538,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               <View style={styles.actionCard}>
                 <Text style={styles.actionPrompt}>DOCTOR'S PROTECTION:</Text>
                 <Text style={styles.docRules}>
-                  Self-heal limit: 1 time per game ({gameState.doctor_self_heals_used || 0}/1 used). Cannot heal the same student consecutive nights.
+                  Self-heal limit: 1 time per game ({gameState.doctor_self_heals_used || 0}/1 used). Cannot heal the same player consecutive nights.
                 </Text>
                 <View style={styles.targetGrid}>
                   {alivePlayers.map((target) => {
@@ -602,7 +602,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         {gameState.phase === 'day_announcement' && (
           <View style={styles.centerCard}>
             <FontAwesome5 name="newspaper" size={48} color="#ef4444" style={{ marginBottom: 16 }} />
-            <Text style={styles.headlineLabel}>CAMPUS MORNING REPORT</Text>
+            <Text style={styles.headlineLabel}>MORNING REPORT</Text>
             <Text style={styles.headlineText}>{gameState.announcement}</Text>
           </View>
         )}
@@ -617,7 +617,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
             {gameState.is_last_words_author ? (
               <View style={styles.lastWordsAuthorBox}>
                 <Text style={styles.lastWordsPrompt}>
-                  Draft your final message to the campus. Other players cannot see this until the countdown ends or you tap 'Submit & Reveal'.
+                  Draft your final message to the players. Other players cannot see this until the countdown ends or you tap 'Submit & Reveal'.
                 </Text>
 
                 <TextInput
@@ -650,7 +650,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                 </View>
               </View>
             ) : (
-              /* IF YOU ARE ANOTHER LIVING STUDENT: MESSAGE IS CONFIDENTIAL UNTIL TIME EXPIRES */
+              /* IF YOU ARE ANOTHER LIVING PLAYER: MESSAGE IS CONFIDENTIAL UNTIL TIME EXPIRES */
               <View style={styles.lastWordsWaitingBox}>
                 <Ionicons name="lock-closed" size={32} color="#fbbf24" style={{ marginBottom: 8 }} />
                 <Text style={styles.lastWordsWaitingTitle}>
@@ -669,13 +669,13 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           <View>
             <View style={styles.discussionCard}>
               <FontAwesome5 name="comments" size={26} color="#f59e0b" />
-              <Text style={styles.discussionTitle}>CAMPUS DEBATES (20 SECONDS)</Text>
+              <Text style={styles.discussionTitle}>DAY DEBATES (20 SECONDS)</Text>
               <Text style={styles.discussionDesc}>
-                Discuss suspicions with classmates in the text chat. Prepare your nominations!
+                Discuss suspicions with players in voice & text chat. Prepare your nominations!
               </Text>
             </View>
 
-            <Text style={styles.rosterTitle}>LIVING STUDENTS ({alivePlayers.length})</Text>
+            <Text style={styles.rosterTitle}>LIVING PLAYERS ({alivePlayers.length})</Text>
             <View style={styles.targetGrid}>
               {alivePlayers.map((player) => (
                 <View key={player.id} style={styles.playerCardStatic}>
@@ -704,7 +704,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
           <View>
             <Text style={styles.voteHeading}>VOTING: NOMINATE A SUSPECT</Text>
             <Text style={styles.voteSubheading}>
-              Tap a candidate to send them to the student tribunal (20s)
+              Tap a candidate to nominate them for court (20s)
             </Text>
 
             {isAlive ? (
@@ -787,7 +787,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                           isMutedLocally={defCandidate ? voiceState.localMutedPlayerIds.includes(defCandidate.id) : false}
                         />
                       <Text style={styles.defenseCandidateText}>
-                        Accused Student: {defCandidate?.nickname}
+                        Accused Player: {defCandidate?.nickname}
                       </Text>
                     </>
                   );
@@ -795,7 +795,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               </View>
             )}
             <Text style={styles.sleepingDesc}>
-              The nominated student delivers their defense to persuade the campus of their innocence.
+              The nominated player delivers their defense to persuade the city of their innocence.
             </Text>
           </View>
         )}
@@ -803,7 +803,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         {/* ================= STEP 8: REVOTE / VERDICT (10s) ================= */}
         {gameState.phase === 'day_revote' && (
           <View>
-            <Text style={styles.voteHeading}>FINAL VERDICT: CONFIRM EXPULSION</Text>
+            <Text style={styles.voteHeading}>FINAL VERDICT: CONFIRM EXECUTION</Text>
             <Text style={styles.voteSubheading}>
               Cast your decisive vote on the candidate (10 seconds)
             </Text>
@@ -923,7 +923,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                 color={isAlive ? '#38bdf8' : '#c084fc'}
               />
               <Text style={styles.chatTitle}>
-                {isAlive ? 'MAIN CHAT (LIVING STUDENTS)' : 'GRAVEYARD CHAT (DEAD ONLY)'}
+                {isAlive ? 'MAIN CHAT (LIVING PLAYERS)' : 'GRAVEYARD CHAT (DEAD ONLY)'}
               </Text>
             </View>
             <TouchableOpacity onPress={() => setShowChatModal(false)}>
@@ -971,7 +971,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
               style={styles.chatTextInput}
               value={chatInput}
               onChangeText={setChatInput}
-              placeholder={isAlive ? 'Message living students...' : 'Message fellow spirits...'}
+              placeholder={isAlive ? 'Message living players...' : 'Message fellow spirits...'}
               placeholderTextColor="#64748b"
             />
             <TouchableOpacity style={styles.chatSendBtn} onPress={handleSendChat}>

@@ -9,7 +9,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Campus Mafia requires microphone access for real-time in-game voice communication."
+        "NSMicrophoneUsageDescription": "Mafia Online requires microphone access for real-time in-game voice communication."
       }
     },
     "android": {
@@ -29,7 +29,8 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-audio"
+      "expo-audio",
+      "expo-web-browser"
     ]
   }
 }

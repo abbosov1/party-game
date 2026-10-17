@@ -81,7 +81,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleCreateRoom = async () => {
     if (!nickname.trim()) {
-      Alert.alert('Nickname required', 'Please enter your student nickname first.');
+      Alert.alert('Nickname required', 'Please enter your nickname first.');
       return;
     }
 
@@ -123,7 +123,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleJoinRoom = async () => {
     if (!nickname.trim()) {
-      Alert.alert('Nickname required', 'Please enter your student nickname first.');
+      Alert.alert('Nickname required', 'Please enter your nickname first.');
       return;
     }
     if (!roomCodeInput.trim()) {
@@ -176,7 +176,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View style={styles.header}>
           <View style={styles.badgeRow}>
             <View style={styles.tag}>
-              <Text style={styles.tagText}>🎓 UNIVERSITY EDITION</Text>
+              <Text style={styles.tagText}>🎙️ LIVE VOICE CHAT</Text>
             </View>
             <TouchableOpacity
               style={styles.settingsBtn}
@@ -185,8 +185,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Ionicons name="settings-sharp" size={20} color="#94a3b8" />
             </TouchableOpacity>
           </View>
-          <Text style={styles.title}>CAMPUS CHAOS</Text>
-          <Text style={styles.subtitle}>Multiplayer Party Games for Classmates</Text>
+          <Text style={styles.title}>MAFIA ONLINE</Text>
+          <Text style={styles.subtitle}>Multiplayer Voice & Strategy Party Game</Text>
         </View>
 
         {/* Server IP Configuration (Toggleable) */}
@@ -222,12 +222,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View style={styles.profileRow}>
             <Avatar name={nickname || 'U'} color={selectedColor} size={64} />
             <View style={styles.inputCol}>
-              <Text style={styles.fieldLabel}>Nickname / Student Name</Text>
+              <Text style={styles.fieldLabel}>Player Nickname</Text>
               <TextInput
                 style={styles.textInput}
                 value={nickname}
                 onChangeText={setNickname}
-                placeholder="e.g. Sardor, Alex, Professor..."
+                placeholder="e.g. Alex, Max, Maria..."
                 placeholderTextColor="#64748b"
                 maxLength={16}
               />
@@ -266,7 +266,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           <View style={styles.dividerRow}>
             <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>OR JOIN CLASSMATES</Text>
+            <Text style={styles.dividerText}>OR JOIN WITH ROOM CODE</Text>
             <View style={styles.dividerLine} />
           </View>
 
@@ -292,13 +292,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Game Mode Teaser */}
         <View style={styles.gameModesBox}>
-          <Text style={styles.gameModesTitle}>🎮 FEATURED GAME #1</Text>
+          <Text style={styles.gameModesTitle}>🎮 FEATURED GAME</Text>
           <View style={styles.gameItem}>
             <FontAwesome5 name="user-secret" size={24} color="#ef4444" />
             <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={styles.gameItemName}>Campus Mafia</Text>
+              <Text style={styles.gameItemName}>Mafia (Classic & City)</Text>
               <Text style={styles.gameItemDesc}>
-                Silent haptic night actions, automated moderator, Doctor saves, Detective clues, and Ghost Mode for the dead!
+                Full-duplex live voice chat, Komissar checks & shots, Mafia Don, Doctor saves, and Ghost Mode for the dead!
               </Text>
             </View>
           </View>

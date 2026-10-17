@@ -2,13 +2,23 @@ import os
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from .models import Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType
+from .models import (
+    Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType,
+    GoogleLoginRequest, UpdateProfileRequest, AddFriendRequest, RemoveFriendRequest, InviteFriendRequest
+)
 from .rooms import room_manager
+from .db import (
+    init_db, get_or_create_google_user, get_user_by_id, update_user_profile,
+    search_users, get_friends, add_friend_by_username, remove_friend,
+    create_room_invitation, get_pending_invitations_for_user, dismiss_room_invitation
+)
+from .auth import verify_google_token
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_db()
     ticker_task = asyncio.create_task(game_ticker_loop())
     yield
     ticker_task.cancel()
@@ -35,7 +45,162 @@ app.add_middleware(
 
 @app.get("/")
 def read_root():
-    return {"status": "ok", "app": "Campus Party Games", "version": "2.0.0"}
+    return {"status": "ok", "app": "Campus Party Games", "version": "2.1.0"}
+
+# --- AUTH & USER PROFILE ENDPOINTS ---
+
+@app.post("/api/auth/google")
+async def google_login(req: GoogleLoginRequest):
+    google_id = req.google_id
+    email = req.email
+    suggested = req.suggested_username
+
+    if req.token:
+        verified = await verify_google_token(req.token)
+        if verified:
+            google_id = verified.get("google_id") or google_id
+            email = verified.get("email") or email
+            if not suggested:
+                suggested = verified.get("name")
+
+    if not email:
+        if not google_id:
+            google_id = f"demo_g_{uuid.uuid4().hex[:8]}"
+        email = f"{suggested or 'student'}_{google_id[:6]}@campus.edu"
+
+    if not google_id:
+        google_id = f"g_{uuid.uuid4().hex[:12]}"
+
+    user = get_or_create_google_user(
+        google_id=google_id,
+        email=email,
+        suggested_username=suggested,
+        avatar_color=req.avatar_color or "#6366f1"
+    )
+    return {"status": "ok", "user": user}
+
+@app.get("/api/users/{user_id}")
+def get_user_profile(user_id: str):
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "ok", "user": user}
+
+@app.put("/api/users/profile")
+def update_profile(req: UpdateProfileRequest):
+    ok, err, updated = update_user_profile(
+        user_id=req.user_id,
+        username=req.username,
+        university=req.university or "",
+        faculty=req.faculty or "",
+        course=req.course or "",
+        bio=req.bio or "",
+        avatar_color=req.avatar_color or "#6366f1"
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"status": "ok", "user": updated}
+
+@app.get("/api/users/search")
+def search_student_users(q: str = Query("", min_length=1), current_user_id: str = ""):
+    if not q or len(q.strip()) < 1:
+        return {"users": []}
+    users = search_users(q.strip(), current_user_id)
+    return {"users": users}
+
+# --- FRIENDS ENDPOINTS ---
+
+@app.get("/api/friends/list/{user_id}")
+def list_friends(user_id: str):
+    friends = get_friends(user_id)
+    for f in friends:
+        f["is_online"] = room_manager.is_user_online(f["id"])
+    return {"friends": friends}
+
+@app.post("/api/friends/add")
+def add_friend(req: AddFriendRequest):
+    ok, err, friend = add_friend_by_username(req.user_id, req.friend_username)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    friend_dict = dict(friend)
+    friend_dict["is_online"] = room_manager.is_user_online(friend_dict["id"])
+    return {"status": "ok", "friend": friend_dict}
+
+@app.post("/api/friends/remove")
+def remove_friend_endpoint(req: RemoveFriendRequest):
+    removed = remove_friend(req.user_id, req.friend_id)
+    return {"status": "ok", "removed": removed}
+
+# --- ROOM INVITATIONS ---
+
+@app.post("/api/rooms/{code}/invite")
+async def invite_friend_to_room(code: str, req: InviteFriendRequest):
+    room_code = code.upper().strip()
+    room = room_manager.get_room(room_code)
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+
+    sender = get_user_by_id(req.sender_user_id)
+    if not sender:
+        raise HTTPException(status_code=404, detail="Sender user not found")
+
+    inv_id = create_room_invitation(req.sender_user_id, req.friend_user_id, room_code)
+
+    invite_payload = {
+        "type": "room_invitation",
+        "invitation_id": inv_id,
+        "room_code": room_code,
+        "sender": {
+            "id": sender["id"],
+            "username": sender["username"],
+            "university": sender.get("university", ""),
+            "faculty": sender.get("faculty", ""),
+            "course": sender.get("course", ""),
+            "avatar_color": sender.get("avatar_color", "#6366f1")
+        }
+    }
+    sent_live = await room_manager.send_to_user(req.friend_user_id, invite_payload)
+
+    return {"status": "ok", "invitation_id": inv_id, "sent_live": sent_live}
+
+@app.get("/api/invitations/{user_id}")
+def get_invitations(user_id: str):
+    invites = get_pending_invitations_for_user(user_id)
+    return {"invitations": invites}
+
+@app.post("/api/invitations/{invitation_id}/dismiss")
+def dismiss_invite(invitation_id: int, user_id: str):
+    dismiss_room_invitation(invitation_id, user_id)
+    return {"status": "ok"}
+
+# --- USER PRESENCE WEBSOCKET ---
+
+@app.websocket("/ws/user/{user_id}")
+async def user_presence_websocket(websocket: WebSocket, user_id: str):
+    await websocket.accept()
+    await room_manager.register_user_socket(user_id, websocket)
+
+    pending = get_pending_invitations_for_user(user_id)
+    if pending:
+        try:
+            await websocket.send_json({
+                "type": "pending_invitations",
+                "invitations": pending
+            })
+        except Exception:
+            pass
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            if data.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
+    except WebSocketDisconnect:
+        await room_manager.unregister_user_socket(user_id)
+    except Exception as e:
+        await room_manager.unregister_user_socket(user_id)
+
+# --- ROOMS CREATION & LOBBY ENDPOINTS ---
 
 @app.post("/api/rooms/create")
 def create_room(req: CreateRoomRequest):
@@ -44,7 +209,11 @@ def create_room(req: CreateRoomRequest):
         id=player_id,
         nickname=req.nickname.strip(),
         avatar_color=req.avatar_color or "#6366f1",
-        is_host=True
+        is_host=True,
+        user_id=req.user_id,
+        university=req.university or "",
+        faculty=req.faculty or "",
+        course=req.course or ""
     )
     room = room_manager.create_room(player)
     return {
@@ -68,7 +237,11 @@ def join_room(req: JoinRoomRequest):
         id=player_id,
         nickname=req.nickname.strip(),
         avatar_color=req.avatar_color or "#ec4899",
-        is_host=False
+        is_host=False,
+        user_id=req.user_id,
+        university=req.university or "",
+        faculty=req.faculty or "",
+        course=req.course or ""
     )
     room.add_player(player)
 
@@ -97,6 +270,8 @@ def check_room(code: str):
         "status": room.status.value,
         "selected_game": room.selected_game.value
     }
+
+# --- ROOM WEBSOCKET ENDPOINTS ---
 
 @app.websocket("/ws/{room_code}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: str):

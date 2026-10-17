@@ -205,7 +205,8 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
       function floatTo16BitPCM(input) {
         var output = new Int16Array(input.length);
         for (var i = 0; i < input.length; i++) {
-          var s = Math.max(-1, Math.min(1, input[i]));
+          // Moderate boost (1.35x) to ensure clear, loud voice on phone speakers
+          var s = Math.max(-1, Math.min(1, input[i] * 1.35));
           output[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
         }
         return output;
@@ -244,7 +245,7 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
         return peerGains[peerId];
       }
 
-      // ================= PLAY REMOTE AUDIO CHUNK =================
+      // ================= PLAY REMOTE AUDIO CHUNK WITH JITTER BUFFER =================
       window.playRemoteChunk = function(senderId, base64Chunk) {
         if (!base64Chunk || speakerMuted || localMutedMap[senderId]) return;
 
@@ -269,10 +270,16 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
           gain.connect(ctx.destination);
 
           var now = ctx.currentTime;
-          var nextTime = peerPlayTimes[senderId] || now;
-          if (nextTime < now || (nextTime - now) > 0.4) {
-            nextTime = now;
+          var nextTime = peerPlayTimes[senderId];
+
+          // 70ms Adaptive Jitter Buffer:
+          // Smooths out network timing variations and prevents audio packet gaps/stuttering
+          if (!nextTime || nextTime < now) {
+            nextTime = now + 0.07;
+          } else if (nextTime - now > 0.4) {
+            nextTime = now + 0.07;
           }
+
           src.start(nextTime);
           peerPlayTimes[senderId] = nextTime + audioBuf.duration;
         } catch (e) {
@@ -301,8 +308,9 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
           localStream = stream;
           var source = ctx.createMediaStreamSource(stream);
 
-          // ScriptProcessorNode with bufferSize=2048 (~128ms per chunk)
-          processor = ctx.createScriptProcessor(2048, 1, 1);
+          // 4096 buffer size at 48kHz = ~85ms chunks (~11 pkts/sec)
+          // Eliminates React Native JS bridge congestion while keeping latency minimal
+          processor = ctx.createScriptProcessor(4096, 1, 1);
 
           processor.onaudioprocess = function(e) {
             if (micMuted) {
@@ -315,13 +323,13 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
 
             var input = e.inputBuffer.getChannelData(0);
 
-            // Compute Root Mean Square (RMS) for Voice Activity Detection
+            // Compute RMS for sensitive speech detection
             var sum = 0;
             for (var i = 0; i < input.length; i++) {
               sum += input[i] * input[i];
             }
             var rms = Math.sqrt(sum / input.length);
-            var isVoice = rms > 0.012; // Human speech sensitivity threshold
+            var isVoice = rms > 0.007; // Natural speech threshold
 
             if (isVoice !== isSpeakingLocal) {
               isSpeakingLocal = isVoice;
@@ -332,10 +340,9 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
               if (!isVoice) {
                 silenceGrace--;
               } else {
-                silenceGrace = 3; // Keep transmitting for 3 extra buffers to avoid abrupt word clipping
+                silenceGrace = 10; // Keep streaming for ~850ms to prevent mid-sentence clipping
               }
 
-              // Downsample to 16kHz for crystal-clear low-bandwidth streaming
               var downsampled = downsampleBuffer(input, ctx.sampleRate, 16000);
               var pcm16 = floatTo16BitPCM(downsampled);
               var b64 = int16ToBase64(pcm16);
@@ -347,8 +354,6 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
             }
           };
 
-          // Route source through processor, and connect processor to muted gain node
-          // (Required by WebKit to keep ScriptProcessor running without local echo)
           var muteGain = ctx.createGain();
           muteGain.gain.value = 0;
           source.connect(processor);
@@ -363,20 +368,20 @@ export const InAppVoIPBridge: React.FC<InAppVoIPBridgeProps> = ({
             .then(function(stream) {
               localStream = stream;
               var source = ctx.createMediaStreamSource(stream);
-              processor = ctx.createScriptProcessor(2048, 1, 1);
+              processor = ctx.createScriptProcessor(4096, 1, 1);
               processor.onaudioprocess = function(e) {
                 if (micMuted) return;
                 var input = e.inputBuffer.getChannelData(0);
                 var sum = 0;
                 for (var i = 0; i < input.length; i++) sum += input[i] * input[i];
                 var rms = Math.sqrt(sum / input.length);
-                var isVoice = rms > 0.012;
+                var isVoice = rms > 0.007;
                 if (isVoice !== isSpeakingLocal) {
                   isSpeakingLocal = isVoice;
                   postToRN({ type: 'speaking', speaking: isVoice });
                 }
                 if (isVoice || silenceGrace > 0) {
-                  if (!isVoice) silenceGrace--; else silenceGrace = 3;
+                  if (!isVoice) silenceGrace--; else silenceGrace = 10;
                   var downsampled = downsampleBuffer(input, ctx.sampleRate, 16000);
                   var pcm16 = floatTo16BitPCM(downsampled);
                   postToRN({ type: 'audio_chunk', chunk: int16ToBase64(pcm16) });

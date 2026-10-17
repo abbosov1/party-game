@@ -57,7 +57,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleShareCode = async () => {
     try {
       await Share.share({
-        message: `Join our Campus Mafia game! Open the app and enter Room Code: ${lobbyState.room_code}`,
+        message: `Join our Mafia game! Open the app and enter Room Code: ${lobbyState.room_code}`,
       });
     } catch (err: any) {
       console.log('Error sharing:', err.message);
@@ -86,7 +86,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     if (!canStart) {
       Alert.alert(
         'More Players Needed',
-        `Campus Mafia requires at least 3 players. Currently in room: ${playersCount}. Tell your friends to enter code: ${lobbyState.room_code}`
+        `Mafia requires at least 3 players. Currently in room: ${playersCount}. Tell your friends to enter code: ${lobbyState.room_code}`
       );
       return;
     }
@@ -116,7 +116,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <Text style={styles.codeText}>{lobbyState.room_code}</Text>
           <TouchableOpacity style={styles.shareBtn} onPress={handleShareCode}>
             <FontAwesome5 name="share-alt" size={14} color="#38bdf8" />
-            <Text style={styles.shareText}>Share Code with Classmates</Text>
+            <Text style={styles.shareText}>Share Room Code</Text>
           </TouchableOpacity>
         </View>
 
@@ -126,9 +126,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <FontAwesome5 name="user-secret" size={26} color="#ef4444" />
           </View>
           <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={styles.gameTitle}>CAMPUS MAFIA 2.0</Text>
+            <Text style={styles.gameTitle}>MAFIA (CLASSIC & CITY)</Text>
             <Text style={styles.gameSubtitle}>
-              Investigator (Check/Kill), Mafia Don, Doctor, Jester & Real-Time Chat
+              Komissar (Check/Kill), Mafia Don, Doctor, Jester & Live Voice
             </Text>
           </View>
         </View>
@@ -137,7 +137,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <View style={styles.playersSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
-              STUDENTS IN LOBBY ({playersCount}/30)
+              PLAYERS IN LOBBY ({playersCount}/30)
             </Text>
           </View>
 

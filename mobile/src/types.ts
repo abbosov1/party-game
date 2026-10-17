@@ -1,5 +1,43 @@
 export type GameType = 'mafia' | 'impostor' | 'meme_court';
 
+export interface UserProfile {
+  id: string;
+  google_id?: string;
+  email: string;
+  username: string;
+  university: string;
+  faculty: string;
+  course: string;
+  bio: string;
+  avatar_color: string;
+  created_at?: number;
+  updated_at?: number;
+}
+
+export interface FriendUser {
+  id: string;
+  username: string;
+  email: string;
+  university: string;
+  faculty: string;
+  course: string;
+  bio: string;
+  avatar_color: string;
+  is_online?: boolean;
+  friendship_date?: number;
+}
+
+export interface RoomInvitation {
+  id: number;
+  room_code: string;
+  created_at: number;
+  from_user_id: string;
+  from_username: string;
+  university?: string;
+  faculty?: string;
+  avatar_color: string;
+}
+
 export interface Player {
   id: string;
   nickname: string;
@@ -9,6 +47,10 @@ export interface Player {
   is_connected?: boolean;
   is_alive?: boolean;
   role?: string;
+  user_id?: string;
+  university?: string;
+  faculty?: string;
+  course?: string;
 }
 
 export type MafiaPhase =

@@ -66,6 +66,27 @@ class Room:
 class RoomManager:
     def __init__(self):
         self.rooms: Dict[str, Room] = {}
+        self.user_sockets: Dict[str, WebSocket] = {}
+
+    async def register_user_socket(self, user_id: str, websocket: WebSocket):
+        self.user_sockets[user_id] = websocket
+
+    async def unregister_user_socket(self, user_id: str):
+        if user_id in self.user_sockets:
+            del self.user_sockets[user_id]
+
+    def is_user_online(self, user_id: str) -> bool:
+        return user_id in self.user_sockets
+
+    async def send_to_user(self, user_id: str, message: dict) -> bool:
+        ws = self.user_sockets.get(user_id)
+        if ws:
+            try:
+                await ws.send_json(message)
+                return True
+            except Exception:
+                await self.unregister_user_socket(user_id)
+        return False
 
     def create_room(self, host_player: Player) -> Room:
         code = generate_room_code()

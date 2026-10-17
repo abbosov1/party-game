@@ -10,13 +10,17 @@ class GameType(str, Enum):
 
 class Player(BaseModel):
     id: str
-    nickname: str
+    nickname: str  # represents user's unique username
     avatar_color: str = "#6366f1"
     is_host: bool = False
     is_ready: bool = False
     is_connected: bool = True
     mic_muted: bool = False
     deafened: bool = False
+    user_id: Optional[str] = None
+    university: Optional[str] = ""
+    faculty: Optional[str] = ""
+    course: Optional[str] = ""
     joined_at: float = Field(default_factory=time.time)
 
 class RoomStatus(str, Enum):
@@ -34,13 +38,21 @@ class RoomInfo(BaseModel):
     created_at: float = Field(default_factory=time.time)
 
 class CreateRoomRequest(BaseModel):
-    nickname: str
+    nickname: str  # user's username
     avatar_color: Optional[str] = "#6366f1"
+    user_id: Optional[str] = None
+    university: Optional[str] = ""
+    faculty: Optional[str] = ""
+    course: Optional[str] = ""
 
 class JoinRoomRequest(BaseModel):
     code: str
-    nickname: str
+    nickname: str  # user's username
     avatar_color: Optional[str] = "#ec4899"
+    user_id: Optional[str] = None
+    university: Optional[str] = ""
+    faculty: Optional[str] = ""
+    course: Optional[str] = ""
 
 class LeaveRoomRequest(BaseModel):
     code: str
@@ -49,3 +61,31 @@ class LeaveRoomRequest(BaseModel):
 class WSMessage(BaseModel):
     type: str
     payload: Dict[str, Any] = Field(default_factory=dict)
+
+class GoogleLoginRequest(BaseModel):
+    token: Optional[str] = None
+    email: Optional[str] = None
+    google_id: Optional[str] = None
+    suggested_username: Optional[str] = None
+    avatar_color: Optional[str] = "#6366f1"
+
+class UpdateProfileRequest(BaseModel):
+    user_id: str
+    username: str
+    university: Optional[str] = ""
+    faculty: Optional[str] = ""
+    course: Optional[str] = ""
+    bio: Optional[str] = ""
+    avatar_color: Optional[str] = "#6366f1"
+
+class AddFriendRequest(BaseModel):
+    user_id: str
+    friend_username: str
+
+class RemoveFriendRequest(BaseModel):
+    user_id: str
+    friend_id: str
+
+class InviteFriendRequest(BaseModel):
+    sender_user_id: str
+    friend_user_id: str
