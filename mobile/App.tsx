@@ -5,6 +5,7 @@ import { getAutoServerHost, DEFAULT_PORT } from './src/constants';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
 import { MafiaGameScreen } from './src/screens/MafiaGameScreen';
+import { InAppVoIPBridge } from './src/components/InAppVoIPBridge';
 import { wsService } from './src/services/websocket';
 import { LobbyState, MafiaGameState } from './src/types';
 
@@ -114,6 +115,16 @@ export default function App() {
           myPlayerId={playerId}
           isHost={isHost}
           roomCode={roomCode}
+          serverHost={serverHost}
+          serverPort={serverPort}
+        />
+      )}
+
+      {Boolean(roomCode && playerId) && (
+        <InAppVoIPBridge
+          roomCode={roomCode}
+          playerId={playerId}
+          nickname={lobbyState?.players?.find((p) => p.id === playerId)?.nickname || 'Player'}
           serverHost={serverHost}
           serverPort={serverPort}
         />

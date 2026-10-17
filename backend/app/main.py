@@ -187,3 +187,36 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
     except Exception as e:
         print(f"WS error: {e}")
         await room_manager.unregister_socket(code, player_id)
+
+@app.websocket("/ws/voip/{room_code}/{player_id}")
+async def voip_websocket_endpoint(websocket: WebSocket, room_code: str, player_id: str, nickname: str = "Player"):
+    code = room_code.upper().strip()
+    room = room_manager.get_room(code)
+    if not room:
+        await websocket.close(code=4004, reason="Room does not exist")
+        return
+
+    await websocket.accept()
+    await room_manager.register_voip_socket(code, player_id, nickname, websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            msg_type = data.get("type")
+
+            if msg_type == "signal":
+                target_id = data.get("target_id")
+                signal_data = data.get("signal_data")
+                if target_id and signal_data:
+                    await room_manager.forward_voip_signal(code, player_id, target_id, signal_data)
+
+            elif msg_type == "speaking":
+                speaking = bool(data.get("speaking", False))
+                channel = data.get("channel", "all")
+                await room_manager.broadcast_speaking(code, player_id, speaking, channel)
+
+    except WebSocketDisconnect:
+        await room_manager.unregister_voip_socket(code, player_id)
+    except Exception as e:
+        print(f"VoIP WS error: {e}")
+        await room_manager.unregister_voip_socket(code, player_id)

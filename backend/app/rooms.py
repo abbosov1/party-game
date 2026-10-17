@@ -20,6 +20,7 @@ class Room:
         self.status: RoomStatus = RoomStatus.LOBBY
         self.players: Dict[str, Player] = {host.id: host}
         self.sockets: Dict[str, WebSocket] = {}
+        self.voip_sockets: Dict[str, WebSocket] = {}
         self.current_game: Optional[BaseGame] = None
         self.created_at = time.time()
         self.last_activity = time.time()
@@ -321,6 +322,67 @@ class RoomManager:
 
         for pid in dead_sockets:
             await self.unregister_socket(room_code, pid)
+
+    async def register_voip_socket(self, room_code: str, player_id: str, nickname: str, websocket: WebSocket):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        room.voip_sockets[player_id] = websocket
+
+        # Send list of existing VoIP peers
+        existing_peers = [
+            {"id": pid, "nickname": room.players[pid].nickname if pid in room.players else "Player"}
+            for pid in room.voip_sockets.keys()
+            if pid != player_id
+        ]
+        await websocket.send_json({
+            "type": "init_peers",
+            "peers": existing_peers,
+            "my_id": player_id,
+        })
+
+        # Announce new peer to other VoIP sockets in room
+        for pid, ws in list(room.voip_sockets.items()):
+            if pid != player_id:
+                try:
+                    await ws.send_json({
+                        "type": "peer_joined",
+                        "peer_id": player_id,
+                        "nickname": nickname,
+                    })
+                except Exception:
+                    pass
+
+    async def forward_voip_signal(self, room_code: str, from_id: str, target_id: str, signal_data: Any):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        target_ws = room.voip_sockets.get(target_id)
+        if target_ws:
+            try:
+                await target_ws.send_json({
+                    "type": "signal",
+                    "from_id": from_id,
+                    "signal_data": signal_data,
+                })
+            except Exception:
+                pass
+
+    async def unregister_voip_socket(self, room_code: str, player_id: str):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        if player_id in room.voip_sockets:
+            del room.voip_sockets[player_id]
+
+        for pid, ws in list(room.voip_sockets.items()):
+            try:
+                await ws.send_json({
+                    "type": "peer_left",
+                    "peer_id": player_id,
+                })
+            except Exception:
+                pass
 
     async def tick_games(self):
         for code, room in list(self.rooms.items()):
