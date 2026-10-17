@@ -235,6 +235,93 @@ class RoomManager:
             except Exception:
                 pass
 
+    async def forward_webrtc_signal(
+        self,
+        room_code: str,
+        from_id: str,
+        target_id: str,
+        signal_data: Any,
+    ):
+        room = self.get_room(room_code)
+        if not room:
+            return
+        target_ws = room.sockets.get(target_id)
+        if target_ws:
+            try:
+                await target_ws.send_json({
+                    "type": "webrtc_signal",
+                    "from_id": from_id,
+                    "signal": signal_data,
+                })
+            except Exception:
+                pass
+
+    async def broadcast_live_audio_chunk(
+        self,
+        room_code: str,
+        sender_id: str,
+        chunk: str,
+        channel: str = "all",
+        seq: int = 0,
+        is_last: bool = False,
+    ):
+        room = self.get_room(room_code)
+        if not room:
+            return
+
+        sender_player = room.players.get(sender_id)
+        if not sender_player:
+            return
+
+        is_ghost = False
+        sender_role = None
+
+        if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+            is_ghost = not room.current_game.alive.get(sender_id, False)
+            sender_role = room.current_game.roles.get(sender_id)
+
+        payload = {
+            "type": "live_audio_chunk",
+            "sender_id": sender_id,
+            "sender_name": sender_player.nickname,
+            "chunk": chunk,
+            "channel": channel,
+            "seq": seq,
+            "is_last": is_last,
+            "is_ghost": is_ghost,
+            "timestamp": time.time(),
+        }
+
+        dead_sockets = []
+        for pid, ws in list(room.sockets.items()):
+            if pid == sender_id:
+                continue
+
+            if room.status == RoomStatus.PLAYING and room.current_game and isinstance(room.current_game, CampusMafiaGame):
+                receiver_alive = room.current_game.alive.get(pid, False)
+                receiver_role = room.current_game.roles.get(pid)
+
+                # Dead players (ghosts) can only be heard by other dead players
+                if is_ghost and receiver_alive:
+                    continue
+
+                # Team channel filter:
+                if channel == "team":
+                    if sender_role in ["mafia", "don"]:
+                        if receiver_role not in ["mafia", "don"]:
+                            continue
+                    elif sender_role in ["civilian", "sheriff", "doctor", "jester"]:
+                        if receiver_role in ["mafia", "don"]:
+                            continue
+
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead_sockets.append(pid)
+
+        for pid in dead_sockets:
+            await self.unregister_socket(room_code, pid)
+
     async def tick_games(self):
         for code, room in list(self.rooms.items()):
             if room.status == RoomStatus.PLAYING and room.current_game:

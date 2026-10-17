@@ -157,6 +157,27 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                     channel=channel,
                 )
 
+            elif msg_type == "webrtc_signal":
+                target_id = data.get("target_id")
+                signal_data = data.get("signal")
+                if target_id and signal_data:
+                    await room_manager.forward_webrtc_signal(code, player_id, target_id, signal_data)
+
+            elif msg_type == "live_audio_chunk":
+                chunk = data.get("chunk")
+                channel = data.get("channel", "all")
+                seq = data.get("seq", 0)
+                is_last = bool(data.get("is_last", False))
+                if chunk:
+                    await room_manager.broadcast_live_audio_chunk(
+                        room_code=code,
+                        sender_id=player_id,
+                        chunk=chunk,
+                        channel=channel,
+                        seq=seq,
+                        is_last=is_last,
+                    )
+
             elif msg_type == "reset_game" and room.host_id == player_id:
                 room.reset_to_lobby()
                 await room_manager.broadcast_room_state(code)

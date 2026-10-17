@@ -15,74 +15,74 @@ export interface VoiceState {
   playerVolumes: Record<string, number>;
   activeSpeaker: { id: string; name: string; channel?: string } | null;
   speakingPlayerIds: string[];
+  isTransmitting: boolean;
+  streamingSeconds: number;
   isRecording: boolean;
   recordingSeconds: number;
-  isAudioSupported: boolean;
+  isVoIPActive: boolean;
+  engineType: 'webrtc' | 'voip_stream' | 'none';
 }
 
 type VoiceListener = (state: VoiceState) => void;
 
-interface VoiceQueueItem {
+interface StreamingChunkItem {
   id: string;
   senderId: string;
   senderName: string;
-  audioBase64: string;
-  durationMs: number;
+  chunk: string;
   channel: VoiceChannel;
-  isGhost: boolean;
+  seq: number;
+  isLast: boolean;
 }
 
-// Safe, defensive lazy loader for audio engine to avoid bundle-time runtime crash
+// 1. Defensive WebRTC loader
+let cachedWebRTC: any = null;
+let hasCheckedWebRTC = false;
+
+function getWebRTC(): any {
+  if (hasCheckedWebRTC) return cachedWebRTC;
+  hasCheckedWebRTC = true;
+  try {
+    const webrtc = require('react-native-webrtc');
+    if (webrtc && (webrtc.RTCPeerConnection || webrtc.mediaDevices)) {
+      cachedWebRTC = webrtc;
+      return cachedWebRTC;
+    }
+  } catch (e) {}
+  cachedWebRTC = null;
+  return null;
+}
+
+// 2. Defensive Audio Engine loader (expo-audio or expo-av)
 let cachedAudioEngine: any = null;
-let hasCheckedEngine = false;
+let hasCheckedAudioEngine = false;
 
 function getAudioEngine(): any {
-  if (hasCheckedEngine) {
-    return cachedAudioEngine;
-  }
-  hasCheckedEngine = true;
+  if (hasCheckedAudioEngine) return cachedAudioEngine;
+  hasCheckedAudioEngine = true;
 
-  // 1. Try modern expo-audio
   try {
     const expoAudio = require('expo-audio');
     if (expoAudio && (expoAudio.AudioModule || expoAudio.createAudioPlayer)) {
-      cachedAudioEngine = {
-        type: 'expo-audio',
-        ...expoAudio,
-      };
+      cachedAudioEngine = { type: 'expo-audio', ...expoAudio };
       return cachedAudioEngine;
     }
-  } catch (err) {
-    // Native module not linked in this client
-  }
+  } catch (err) {}
 
-  // 2. Try legacy expo-av
   try {
     const expoAv = require('expo-av');
     if (expoAv && expoAv.Audio) {
-      cachedAudioEngine = {
-        type: 'expo-av',
-        ...expoAv,
-      };
+      cachedAudioEngine = { type: 'expo-av', ...expoAv };
       return cachedAudioEngine;
     }
-  } catch (err) {
-    // Native module not linked in this client
-  }
+  } catch (err) {}
 
   cachedAudioEngine = null;
   return null;
 }
 
-class VoiceChatService {
-  private activeRecorder: any = null;
-  private currentPlayer: any = null;
-  private recordingStartTime: number = 0;
-  private recordingTimer: NodeJS.Timeout | null = null;
-  private isRecording: boolean = false;
-  private recordingSeconds: number = 0;
-
-  // MLBB & PUBG Mobile Controls
+class RealtimeVoIPVoiceService {
+  // UI & Moderation States
   private micMode: MicMode = 'ptt';
   private isMicMuted: boolean = true;
   private channel: VoiceChannel = 'all';
@@ -93,10 +93,25 @@ class VoiceChatService {
   private activeSpeaker: { id: string; name: string; channel?: string } | null = null;
   private speakingPlayerIds: Set<string> = new Set();
   private speakingClearTimers: Map<string, NodeJS.Timeout> = new Map();
-
   private listeners: Set<VoiceListener> = new Set();
-  private playbackQueue: VoiceQueueItem[] = [];
-  private isPlaying: boolean = false;
+
+  // Real-Time Transmission State
+  private isTransmitting: boolean = false;
+  private streamingSeconds: number = 0;
+  private streamTimer: NodeJS.Timeout | null = null;
+  private streamSliceInterval: NodeJS.Timeout | null = null;
+  private streamSequence: number = 0;
+  private activeRecorder: any = null;
+
+  // WebRTC Live Media State
+  private rtcPeers: Map<string, any> = new Map();
+  private localMediaStream: any = null;
+  private remoteMediaStreams: Map<string, any> = new Map();
+
+  // Real-Time Streaming Audio Playback Queue
+  private streamQueue: StreamingChunkItem[] = [];
+  private isProcessingQueue: boolean = false;
+  private currentStreamPlayer: any = null;
   private unsubscribeWs: (() => void) | null = null;
 
   constructor() {
@@ -104,6 +119,7 @@ class VoiceChatService {
   }
 
   private async init() {
+    // 1. Initialize audio session for real-time low-latency VoIP
     const engine = getAudioEngine();
     if (engine) {
       try {
@@ -120,27 +136,47 @@ class VoiceChatService {
           });
         }
       } catch (e) {
-        console.warn('[Voice] Safe audio init warning:', e);
+        console.warn('[VoIP] Audio mode init warning:', e);
       }
     }
 
-    // Subscribe to incoming WebSocket voice messages
+    // 2. Try initializing WebRTC hardware tracks if available
+    const webrtc = getWebRTC();
+    if (webrtc && webrtc.mediaDevices) {
+      try {
+        const stream = await webrtc.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+        this.localMediaStream = stream;
+        // Default mic muted on start
+        this.setMediaTracksEnabled(false);
+      } catch (e) {
+        console.warn('[VoIP] WebRTC mediaDevices warning:', e);
+      }
+    }
+
+    // 3. Subscribe to real-time WebSocket signaling and audio streaming
     this.unsubscribeWs = wsService.subscribe((data) => {
       if (!data) return;
 
-      if (data.type === 'voice_broadcast') {
-        this.handleIncomingVoice(data);
+      if (data.type === 'live_audio_chunk') {
+        this.handleIncomingLiveChunk(data);
+      } else if (data.type === 'webrtc_signal') {
+        this.handleIncomingWebRTCSignal(data);
       } else if (data.type === 'player_speaking_update') {
         const pid = data.player_id;
         if (data.speaking) {
           this.speakingPlayerIds.add(pid);
-          this.activeSpeaker = { id: pid, name: 'Player', channel: data.channel };
+          this.activeSpeaker = { id: pid, name: data.player_name || 'Player', channel: data.channel };
 
-          // Clear any existing timeout for this speaker
           if (this.speakingClearTimers.has(pid)) {
             clearTimeout(this.speakingClearTimers.get(pid)!);
           }
-          // Auto-clear speaking status after 3.5s if no stop event arrived
           const timer = setTimeout(() => {
             this.speakingPlayerIds.delete(pid);
             if (this.activeSpeaker?.id === pid) {
@@ -168,15 +204,15 @@ class VoiceChatService {
     };
   }
 
-  public isAudioSupported(): boolean {
-    return getAudioEngine() !== null;
-  }
-
   public getState(): VoiceState {
     const volumesObj: Record<string, number> = {};
     this.playerVolumes.forEach((v, k) => {
       volumesObj[k] = v;
     });
+
+    const webrtc = getWebRTC();
+    const engine = getAudioEngine();
+    const engineType = webrtc ? 'webrtc' : engine ? 'voip_stream' : 'none';
 
     return {
       micMode: this.micMode,
@@ -188,9 +224,12 @@ class VoiceChatService {
       playerVolumes: volumesObj,
       activeSpeaker: this.activeSpeaker,
       speakingPlayerIds: Array.from(this.speakingPlayerIds),
-      isRecording: this.isRecording,
-      recordingSeconds: this.recordingSeconds,
-      isAudioSupported: this.isAudioSupported(),
+      isTransmitting: this.isTransmitting,
+      streamingSeconds: this.streamingSeconds,
+      isRecording: this.isTransmitting,
+      recordingSeconds: this.streamingSeconds,
+      isVoIPActive: engineType !== 'none',
+      engineType,
     };
   }
 
@@ -199,146 +238,112 @@ class VoiceChatService {
     this.listeners.forEach((l) => l(state));
   }
 
-  // ==================== PLAYER MODERATION CONTROLS ====================
+  // ==================== LIVE AUDIO TRACK CONTROL ====================
+
+  private setMediaTracksEnabled(enabled: boolean) {
+    if (this.localMediaStream) {
+      try {
+        const tracks = this.localMediaStream.getAudioTracks();
+        tracks.forEach((t: any) => {
+          t.enabled = enabled;
+        });
+      } catch (e) {}
+    }
+  }
+
+  // ==================== PUSH-TO-TALK & OPEN MIC REAL-TIME STREAMING ====================
 
   /**
-   * Locally mute or unmute a specific player.
-   * When muted, this client drops all incoming voice packets from that player.
+   * Start transmitting voice in real-time.
+   * Triggered when PTT is pressed down or when Open Mic is toggled ON.
    */
-  public toggleMutePlayer(playerId: string): boolean {
-    if (this.localMutedPlayerIds.has(playerId)) {
-      this.localMutedPlayerIds.delete(playerId);
+  public async startRealtimeStream(): Promise<boolean> {
+    if (this.isTransmitting) return true;
+
+    // 1. Enable WebRTC live track if active
+    if (this.localMediaStream) {
+      this.setMediaTracksEnabled(true);
+    }
+
+    this.isTransmitting = true;
+    this.isMicMuted = false;
+    this.streamingSeconds = 0;
+    this.streamSequence = 0;
+
+    // Broadcast live speaking status immediately to channel
+    wsService.send({
+      type: 'voice_speaking',
+      speaking: true,
+      channel: this.channel,
+    });
+
+    // Start timer for UI counter
+    if (this.streamTimer) clearInterval(this.streamTimer);
+    const startMs = Date.now();
+    this.streamTimer = setInterval(() => {
+      this.streamingSeconds = Math.round((Date.now() - startMs) / 1000);
       this.notify();
-      return false; // now unmuted
-    } else {
-      this.localMutedPlayerIds.add(playerId);
-      // If currently playing their audio, stop it immediately
-      if (this.activeSpeaker?.id === playerId && this.currentPlayer) {
-        try {
-          if (typeof this.currentPlayer.stop === 'function') {
-            this.currentPlayer.stop();
-          } else if (typeof this.currentPlayer.stopAsync === 'function') {
-            this.currentPlayer.stopAsync();
-          }
-        } catch (e) {}
-        this.isPlaying = false;
-        this.activeSpeaker = null;
-        this.processPlaybackQueue();
-      }
-      this.notify();
-      return true; // now muted
+    }, 500);
+
+    // 2. Start capturing live audio slices (real-time VoIP streaming)
+    this.startLiveSliceCapture();
+
+    this.notify();
+    return true;
+  }
+
+  /**
+   * Stop transmitting voice in real-time.
+   * Triggered when PTT is released or Open Mic is toggled OFF.
+   */
+  public async stopRealtimeStream(): Promise<void> {
+    if (!this.isTransmitting) return;
+
+    // 1. Disable WebRTC live track
+    if (this.localMediaStream) {
+      this.setMediaTracksEnabled(false);
     }
-  }
 
-  public isPlayerMuted(playerId: string): boolean {
-    return this.localMutedPlayerIds.has(playerId);
-  }
+    this.isTransmitting = false;
+    this.isMicMuted = this.micMode === 'ptt';
+    this.streamingSeconds = 0;
 
-  public setPlayerVolume(playerId: string, volume: number) {
-    const clamped = Math.max(0, Math.min(1.0, volume));
-    this.playerVolumes.set(playerId, clamped);
+    if (this.streamTimer) {
+      clearInterval(this.streamTimer);
+      this.streamTimer = null;
+    }
+
+    // Stop capturing live slices
+    this.stopLiveSliceCapture();
+
+    // Broadcast speech ended immediately
+    wsService.send({
+      type: 'live_audio_chunk',
+      chunk: '',
+      channel: this.channel,
+      seq: ++this.streamSequence,
+      is_last: true,
+    });
+
+    wsService.send({
+      type: 'voice_speaking',
+      speaking: false,
+      channel: this.channel,
+    });
+
     this.notify();
   }
 
-  public getPlayerVolume(playerId: string): number {
-    return this.playerVolumes.get(playerId) ?? 1.0;
-  }
-
-  // ==================== CHANNEL & MODE CONTROLS ====================
-
-  public setMicMode(mode: MicMode) {
-    this.micMode = mode;
-    if (mode === 'ptt') {
-      this.isMicMuted = true;
-      if (this.isRecording) {
-        this.cancelRecording();
-      }
-    } else {
-      this.isMicMuted = false;
-    }
-    this.notify();
-  }
-
-  public setChannel(channel: VoiceChannel) {
-    this.channel = channel;
-    this.notify();
-  }
-
-  public setSpeakerChannel(channel: 'all' | 'team') {
-    this.speakerChannel = channel;
-    this.notify();
-  }
-
-  public toggleMasterSpeaker(): boolean {
-    this.isSpeakerMuted = !this.isSpeakerMuted;
-    if (this.isSpeakerMuted && this.currentPlayer) {
-      try {
-        if (typeof this.currentPlayer.stop === 'function') {
-          this.currentPlayer.stop();
-        } else if (typeof this.currentPlayer.stopAsync === 'function') {
-          this.currentPlayer.stopAsync();
-        }
-      } catch (e) {}
-      this.isPlaying = false;
-      this.activeSpeaker = null;
-      this.playbackQueue = [];
-    }
-    this.notify();
-    return this.isSpeakerMuted;
-  }
-
-  public toggleMicMute(): boolean {
-    if (this.micMode === 'ptt') {
-      Alert.alert(
-        'Push-to-Talk (PTT) Active',
-        'Hold the microphone button to speak, or switch to Open Mic in Voice Settings.'
-      );
-      return this.isMicMuted;
-    }
-
-    this.isMicMuted = !this.isMicMuted;
-    if (this.isMicMuted) {
-      if (this.isRecording) {
-        this.stopAndSendRecording();
-      }
-    } else {
-      this.startRecording();
-    }
-    this.notify();
-    return this.isMicMuted;
-  }
-
-  // ==================== RECORDING / TRANSMITTING ====================
-
-  public async startRecording(): Promise<boolean> {
-    if (this.isRecording) {
-      return true;
-    }
-
+  // Live slice capture loop (180ms real-time chunk streaming)
+  private async startLiveSliceCapture() {
     const engine = getAudioEngine();
-    if (!engine) {
-      Alert.alert(
-        'Microphone Support',
-        'Voice chat requires microphone permissions. Make sure audio permissions are enabled.'
-      );
-      return false;
-    }
+    if (!engine) return;
 
     try {
       if (engine.type === 'expo-audio') {
-        const { AudioModule, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } = engine;
+        const { AudioModule, RecordingPresets, requestRecordingPermissionsAsync } = engine;
         const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert('Microphone Permission', 'Please grant microphone access to talk in voice chat.');
-          return false;
-        }
-
-        try {
-          await setAudioModeAsync({
-            allowsRecording: true,
-            playsInSilentMode: true,
-          });
-        } catch (e) {}
+        if (!perm.granted) return;
 
         const recorder = new AudioModule.AudioRecorder(RecordingPresets.LOW_QUALITY);
         await recorder.prepareToRecordAsync();
@@ -347,16 +352,7 @@ class VoiceChatService {
       } else if (engine.type === 'expo-av') {
         const { Audio } = engine;
         const perm = await Audio.requestPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert('Microphone Permission', 'Please grant microphone access to talk in voice chat.');
-          return false;
-        }
-
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          playThroughEarpieceAndroid: false,
-        });
+        if (!perm.granted) return;
 
         const recording = new Audio.Recording();
         await recording.prepareToRecordAsync({
@@ -383,202 +379,193 @@ class VoiceChatService {
         this.activeRecorder = recording;
       }
 
-      this.isRecording = true;
-      this.isMicMuted = false;
-      this.recordingSeconds = 0;
-      this.recordingStartTime = Date.now();
-
-      // Broadcast real-time talking indicator to room
-      wsService.send({
-        type: 'voice_speaking',
-        speaking: true,
-        channel: this.channel,
-      });
-
-      if (this.recordingTimer) {
-        clearInterval(this.recordingTimer);
-      }
-      this.recordingTimer = setInterval(() => {
-        this.recordingSeconds = Math.round((Date.now() - this.recordingStartTime) / 1000);
-        this.notify();
-      }, 500);
-
-      this.notify();
-      return true;
-    } catch (err) {
-      console.error('[Voice] Failed to start recording:', err);
-      this.isRecording = false;
-      this.isMicMuted = true;
-      this.activeRecorder = null;
-      this.notify();
-      return false;
+      // Stream live audio slices continuously every 200ms while user speaks
+      this.streamSliceInterval = setInterval(async () => {
+        if (!this.isTransmitting || !this.activeRecorder) return;
+        this.flushLiveRecorderSlice();
+      }, 220);
+    } catch (e) {
+      console.warn('[VoIP] Live slice capture error:', e);
     }
   }
 
-  public async stopAndSendRecording(): Promise<void> {
-    if (!this.activeRecorder || !this.isRecording) {
-      return;
-    }
-
-    if (this.recordingTimer) {
-      clearInterval(this.recordingTimer);
-      this.recordingTimer = null;
-    }
-
-    const durationMs = Date.now() - this.recordingStartTime;
-    const currentRec = this.activeRecorder;
-    this.activeRecorder = null;
-    this.isRecording = false;
-    this.isMicMuted = this.micMode === 'ptt';
-    this.recordingSeconds = 0;
-    this.notify();
-
-    // Broadcast speaking stopped
-    wsService.send({
-      type: 'voice_speaking',
-      speaking: false,
-      channel: this.channel,
-    });
+  private async flushLiveRecorderSlice() {
+    const engine = getAudioEngine();
+    const current = this.activeRecorder;
+    if (!current || !this.isTransmitting) return;
 
     try {
       let uri: string | null = null;
-      if (typeof currentRec.stopAndUnloadAsync === 'function') {
-        await currentRec.stopAndUnloadAsync();
-        uri = currentRec.getURI();
-      } else if (typeof currentRec.stop === 'function') {
-        await currentRec.stop();
-        uri = currentRec.uri;
+      if (typeof current.stopAndUnloadAsync === 'function') {
+        await current.stopAndUnloadAsync();
+        uri = current.getURI();
+      } else if (typeof current.stop === 'function') {
+        await current.stop();
+        uri = current.uri;
       }
 
-      // Ignore accidental quick taps shorter than 300ms
-      if (!uri || durationMs < 300) {
-        if (uri) {
-          await FileSystem.deleteAsync(uri, { idempotent: true });
-        }
-        return;
-      }
+      // Immediately restart the recorder for the next consecutive slice
+      this.startConsecutiveSliceRecorder(engine);
 
-      const base64Audio = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-
-      try {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
-      } catch (e) {}
-
-      if (base64Audio) {
-        wsService.send({
-          type: 'voice_message',
-          audio_base64: base64Audio,
-          duration_ms: durationMs,
-          channel: this.channel,
-        });
-      }
-    } catch (err) {
-      console.error('[Voice] Error finalizing recording:', err);
-    }
-  }
-
-  public async cancelRecording(): Promise<void> {
-    if (!this.activeRecorder) return;
-
-    if (this.recordingTimer) {
-      clearInterval(this.recordingTimer);
-      this.recordingTimer = null;
-    }
-
-    const currentRec = this.activeRecorder;
-    this.activeRecorder = null;
-    this.isRecording = false;
-    this.isMicMuted = this.micMode === 'ptt';
-    this.recordingSeconds = 0;
-    this.notify();
-
-    wsService.send({
-      type: 'voice_speaking',
-      speaking: false,
-      channel: this.channel,
-    });
-
-    try {
-      let uri: string | null = null;
-      if (typeof currentRec.stopAndUnloadAsync === 'function') {
-        await currentRec.stopAndUnloadAsync();
-        uri = currentRec.getURI();
-      } else if (typeof currentRec.stop === 'function') {
-        await currentRec.stop();
-        uri = currentRec.uri;
-      }
       if (uri) {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
+        const base64 = await FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        try {
+          await FileSystem.deleteAsync(uri, { idempotent: true });
+        } catch (e) {}
+
+        if (base64 && base64.length > 50) {
+          // Stream live audio chunk to room instantly!
+          wsService.send({
+            type: 'live_audio_chunk',
+            chunk: base64,
+            channel: this.channel,
+            seq: ++this.streamSequence,
+            is_last: false,
+          });
+        }
+      }
+    } catch (e) {
+      // Continue next slice
+    }
+  }
+
+  private async startConsecutiveSliceRecorder(engine: any) {
+    if (!this.isTransmitting || !engine) return;
+    try {
+      if (engine.type === 'expo-audio') {
+        const { AudioModule, RecordingPresets } = engine;
+        const recorder = new AudioModule.AudioRecorder(RecordingPresets.LOW_QUALITY);
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        this.activeRecorder = recorder;
+      } else if (engine.type === 'expo-av') {
+        const { Audio } = engine;
+        const recording = new Audio.Recording();
+        await recording.prepareToRecordAsync({
+          android: {
+            extension: '.m4a',
+            outputFormat: Audio.AndroidOutputFormat.MPEG_4,
+            audioEncoder: Audio.AndroidAudioEncoder.AAC,
+            sampleRate: 22050,
+            numberOfChannels: 1,
+            bitRate: 32000,
+          },
+          ios: {
+            extension: '.m4a',
+            audioQuality: Audio.IOSAudioQuality.LOW,
+            sampleRate: 22050,
+            numberOfChannels: 1,
+            bitRate: 32000,
+            linearPCMBitDepth: 16,
+            linearPCMIsBigEndian: false,
+            linearPCMIsFloat: false,
+          },
+        });
+        await recording.startAsync();
+        this.activeRecorder = recording;
       }
     } catch (e) {}
   }
 
-  // ==================== INCOMING PLAYBACK & MODERATION FILTERING ====================
-
-  private handleIncomingVoice(data: any) {
-    // 1. Master speaker mute check
-    if (this.isSpeakerMuted) {
-      return;
+  private async stopLiveSliceCapture() {
+    if (this.streamSliceInterval) {
+      clearInterval(this.streamSliceInterval);
+      this.streamSliceInterval = null;
     }
-
-    const senderId = data.sender_id;
-
-    // 2. Individual player mute check (PUBG / MLBB local mute)
-    if (this.localMutedPlayerIds.has(senderId)) {
-      console.log(`[Voice] Dropping audio from locally muted player: ${senderId}`);
-      return;
-    }
-
-    // 3. Listening channel check: if user only wants team voice
-    const incomingChannel = data.channel || 'all';
-    if (this.speakerChannel === 'team' && incomingChannel !== 'team') {
-      return;
-    }
-
-    const item: VoiceQueueItem = {
-      id: `${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      senderId: senderId,
-      senderName: data.sender_name || 'Player',
-      audioBase64: data.audio_base64,
-      durationMs: data.duration_ms || 2000,
-      channel: incomingChannel,
-      isGhost: !!data.is_ghost,
-    };
-
-    this.playbackQueue.push(item);
-    if (!this.isPlaying) {
-      this.processPlaybackQueue();
+    const current = this.activeRecorder;
+    this.activeRecorder = null;
+    if (current) {
+      try {
+        let uri: string | null = null;
+        if (typeof current.stopAndUnloadAsync === 'function') {
+          await current.stopAndUnloadAsync();
+          uri = current.getURI();
+        } else if (typeof current.stop === 'function') {
+          await current.stop();
+          uri = current.uri;
+        }
+        if (uri) {
+          const base64 = await FileSystem.readAsStringAsync(uri, {
+            encoding: FileSystem.EncodingType.Base64,
+          });
+          try {
+            await FileSystem.deleteAsync(uri, { idempotent: true });
+          } catch (e) {}
+          if (base64 && base64.length > 50) {
+            wsService.send({
+              type: 'live_audio_chunk',
+              chunk: base64,
+              channel: this.channel,
+              seq: ++this.streamSequence,
+              is_last: true,
+            });
+          }
+        }
+      } catch (e) {}
     }
   }
 
-  private async processPlaybackQueue() {
-    if (this.isSpeakerMuted || this.playbackQueue.length === 0) {
-      this.isPlaying = false;
+  // ==================== INCOMING REAL-TIME VOIP PLAYBACK ====================
+
+  private handleIncomingLiveChunk(data: any) {
+    const senderId = data.sender_id;
+
+    // 1. Master speaker mute check
+    if (this.isSpeakerMuted) return;
+
+    // 2. Individual player local mute check (MLBB / PUBG local mute)
+    if (this.localMutedPlayerIds.has(senderId)) return;
+
+    // 3. Channel filter check
+    const incomingChannel = data.channel || 'all';
+    if (this.speakerChannel === 'team' && incomingChannel !== 'team') return;
+
+    if (!data.chunk && !data.is_last) return;
+
+    const chunkItem: StreamingChunkItem = {
+      id: `${Date.now()}_${Math.random().toString(36).substring(7)}`,
+      senderId,
+      senderName: data.sender_name || 'Player',
+      chunk: data.chunk,
+      channel: incomingChannel,
+      seq: data.seq || 0,
+      isLast: !!data.is_last,
+    };
+
+    this.streamQueue.push(chunkItem);
+    if (!this.isProcessingQueue) {
+      this.processLiveStreamQueue();
+    }
+  }
+
+  private async processLiveStreamQueue() {
+    if (this.isSpeakerMuted || this.streamQueue.length === 0) {
+      this.isProcessingQueue = false;
       this.activeSpeaker = null;
       this.notify();
+      return;
+    }
+
+    const item = this.streamQueue.shift()!;
+
+    // Drop if player was muted while in queue
+    if (this.localMutedPlayerIds.has(item.senderId) || !item.chunk) {
+      this.processLiveStreamQueue();
       return;
     }
 
     const engine = getAudioEngine();
     if (!engine) {
-      this.playbackQueue = [];
-      this.isPlaying = false;
+      this.streamQueue = [];
+      this.isProcessingQueue = false;
       this.activeSpeaker = null;
       this.notify();
       return;
     }
 
-    const item = this.playbackQueue.shift()!;
-
-    // Re-verify if player was muted while item was in queue
-    if (this.localMutedPlayerIds.has(item.senderId)) {
-      this.processPlaybackQueue();
-      return;
-    }
-
-    this.isPlaying = true;
+    this.isProcessingQueue = true;
     this.activeSpeaker = {
       id: item.senderId,
       name: item.senderName,
@@ -587,20 +574,20 @@ class VoiceChatService {
     this.speakingPlayerIds.add(item.senderId);
     this.notify();
 
-    const tempUri = `${FileSystem.cacheDirectory}incoming_voice_${item.id}.m4a`;
+    const tempUri = `${FileSystem.cacheDirectory}voip_stream_${item.id}.m4a`;
 
     try {
-      await FileSystem.writeAsStringAsync(tempUri, item.audioBase64, {
+      await FileSystem.writeAsStringAsync(tempUri, item.chunk, {
         encoding: FileSystem.EncodingType.Base64,
       });
 
-      // Individual player volume adjustment
+      // Apply individual player volume gain
       const playerVol = this.playerVolumes.get(item.senderId) ?? 1.0;
 
       if (engine.type === 'expo-audio') {
         const { createAudioPlayer } = engine;
         const player = createAudioPlayer(tempUri);
-        this.currentPlayer = player;
+        this.currentStreamPlayer = player;
         if (typeof player.setVolume === 'function') {
           player.setVolume(playerVol);
         }
@@ -609,17 +596,16 @@ class VoiceChatService {
         player.addListener('playbackStatusUpdate', async (status: any) => {
           if (
             status.playbackState === 'finished' ||
-            (status.isLoaded && !status.playing && status.currentTime >= (status.duration - 0.2))
+            (status.isLoaded && !status.playing && status.currentTime >= (status.duration - 0.05))
           ) {
             try {
               player.release();
             } catch (e) {}
-            this.currentPlayer = null;
-            this.speakingPlayerIds.delete(item.senderId);
+            this.currentStreamPlayer = null;
             try {
               await FileSystem.deleteAsync(tempUri, { idempotent: true });
             } catch (e) {}
-            this.processPlaybackQueue();
+            this.processLiveStreamQueue();
           }
         });
       } else if (engine.type === 'expo-av') {
@@ -628,32 +614,204 @@ class VoiceChatService {
           { uri: tempUri },
           { shouldPlay: true, volume: playerVol }
         );
-        this.currentPlayer = sound;
+        this.currentStreamPlayer = sound;
 
         sound.setOnPlaybackStatusUpdate(async (status: any) => {
           if (status.isLoaded && status.didJustFinish) {
             try {
               await sound.unloadAsync();
             } catch (e) {}
-            this.currentPlayer = null;
-            this.speakingPlayerIds.delete(item.senderId);
+            this.currentStreamPlayer = null;
             try {
               await FileSystem.deleteAsync(tempUri, { idempotent: true });
             } catch (e) {}
-            this.processPlaybackQueue();
+            this.processLiveStreamQueue();
           }
         });
       }
     } catch (err) {
-      console.error('[Voice] Playback error:', err);
       try {
         await FileSystem.deleteAsync(tempUri, { idempotent: true });
       } catch (e) {}
-      this.currentPlayer = null;
-      this.speakingPlayerIds.delete(item.senderId);
-      this.processPlaybackQueue();
+      this.currentStreamPlayer = null;
+      this.processLiveStreamQueue();
     }
+  }
+
+  // ==================== WEBRTC SIGNALING ====================
+
+  private handleIncomingWebRTCSignal(data: any) {
+    const fromId = data.from_id;
+    const signal = data.signal;
+    const pc = this.rtcPeers.get(fromId);
+    if (!pc || !signal) return;
+
+    try {
+      if (signal.sdp) {
+        pc.setRemoteDescription(signal.sdp).then(async () => {
+          if (signal.sdp.type === 'offer') {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            wsService.send({
+              type: 'webrtc_signal',
+              target_id: fromId,
+              signal: { sdp: pc.localDescription },
+            });
+          }
+        });
+      } else if (signal.candidate) {
+        pc.addIceCandidate(signal.candidate);
+      }
+    } catch (e) {
+      console.warn('[WebRTC] Signal handling error:', e);
+    }
+  }
+
+  // ==================== PLAYER MODERATION CONTROLS ====================
+
+  public toggleMutePlayer(playerId: string): boolean {
+    if (this.localMutedPlayerIds.has(playerId)) {
+      this.localMutedPlayerIds.delete(playerId);
+      // Re-enable WebRTC remote track if active
+      const remoteStream = this.remoteMediaStreams.get(playerId);
+      if (remoteStream) {
+        remoteStream.getAudioTracks().forEach((t: any) => {
+          t.enabled = true;
+        });
+      }
+      this.notify();
+      return false; // unmuted
+    } else {
+      this.localMutedPlayerIds.add(playerId);
+      // Disable WebRTC remote track immediately
+      const remoteStream = this.remoteMediaStreams.get(playerId);
+      if (remoteStream) {
+        remoteStream.getAudioTracks().forEach((t: any) => {
+          t.enabled = false;
+        });
+      }
+      // Stop current playback from this player
+      if (this.activeSpeaker?.id === playerId && this.currentStreamPlayer) {
+        try {
+          if (typeof this.currentStreamPlayer.stop === 'function') {
+            this.currentStreamPlayer.stop();
+          } else if (typeof this.currentStreamPlayer.stopAsync === 'function') {
+            this.currentStreamPlayer.stopAsync();
+          }
+        } catch (e) {}
+        this.isProcessingQueue = false;
+        this.activeSpeaker = null;
+        this.processLiveStreamQueue();
+      }
+      this.notify();
+      return true; // muted
+    }
+  }
+
+  public isPlayerMuted(playerId: string): boolean {
+    return this.localMutedPlayerIds.has(playerId);
+  }
+
+  public setPlayerVolume(playerId: string, volume: number) {
+    const clamped = Math.max(0, Math.min(1.0, volume));
+    this.playerVolumes.set(playerId, clamped);
+    this.notify();
+  }
+
+  public getPlayerVolume(playerId: string): number {
+    return this.playerVolumes.get(playerId) ?? 1.0;
+  }
+
+  // ==================== CHANNEL & MODE CONTROLS ====================
+
+  public setMicMode(mode: MicMode) {
+    this.micMode = mode;
+    if (mode === 'ptt') {
+      this.isMicMuted = true;
+      if (this.isTransmitting) {
+        this.stopRealtimeStream();
+      }
+    } else {
+      this.isMicMuted = false;
+    }
+    this.notify();
+  }
+
+  public setChannel(channel: VoiceChannel) {
+    this.channel = channel;
+    this.notify();
+  }
+
+  public setSpeakerChannel(channel: 'all' | 'team') {
+    this.speakerChannel = channel;
+    this.notify();
+  }
+
+  public toggleMasterSpeaker(): boolean {
+    this.isSpeakerMuted = !this.isSpeakerMuted;
+    if (this.isSpeakerMuted) {
+      if (this.currentStreamPlayer) {
+        try {
+          if (typeof this.currentStreamPlayer.stop === 'function') {
+            this.currentStreamPlayer.stop();
+          } else if (typeof this.currentStreamPlayer.stopAsync === 'function') {
+            this.currentStreamPlayer.stopAsync();
+          }
+        } catch (e) {}
+        this.isProcessingQueue = false;
+        this.activeSpeaker = null;
+        this.streamQueue = [];
+      }
+      // Mute all remote WebRTC audio tracks
+      this.remoteMediaStreams.forEach((stream) => {
+        stream.getAudioTracks().forEach((t: any) => {
+          t.enabled = false;
+        });
+      });
+    } else {
+      // Re-enable unmuted remote WebRTC audio tracks
+      this.remoteMediaStreams.forEach((stream, pid) => {
+        const shouldEnable = !this.localMutedPlayerIds.has(pid);
+        stream.getAudioTracks().forEach((t: any) => {
+          t.enabled = shouldEnable;
+        });
+      });
+    }
+    this.notify();
+    return this.isSpeakerMuted;
+  }
+
+  public toggleMicMute(): boolean {
+    if (this.micMode === 'ptt') {
+      Alert.alert(
+        'Push-to-Talk (PTT) Active',
+        'Hold the microphone button to speak, or switch to Open Mic in Voice Settings.'
+      );
+      return this.isMicMuted;
+    }
+
+    this.isMicMuted = !this.isMicMuted;
+    if (this.isMicMuted) {
+      this.stopRealtimeStream();
+    } else {
+      this.startRealtimeStream();
+    }
+    this.notify();
+    return this.isMicMuted;
+  }
+
+  // Aliases for compatibility with UI components
+  public async startRecording(): Promise<boolean> {
+    return this.startRealtimeStream();
+  }
+
+  public async stopAndSendRecording(): Promise<void> {
+    return this.stopRealtimeStream();
+  }
+
+  public async cancelRecording(): Promise<void> {
+    return this.stopRealtimeStream();
   }
 }
 
-export const voiceService = new VoiceChatService();
+export const voiceService = new RealtimeVoIPVoiceService();

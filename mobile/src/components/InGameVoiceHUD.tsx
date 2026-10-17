@@ -71,7 +71,7 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
     await voiceService.stopAndSendRecording();
   };
 
-  const isTransmitting = voiceState.isRecording;
+  const isTransmitting = voiceState.isTransmitting;
   const mutedPlayersCount = voiceState.localMutedPlayerIds.length;
 
   return (
@@ -220,13 +220,13 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
             <View style={{ flex: 1 }}>
               <Text style={styles.pttMainText}>
                 {isTransmitting
-                  ? `TRANSMITTING TO ${voiceState.channel.toUpperCase()}... (${voiceState.recordingSeconds}s)`
+                  ? `LIVE STREAMING TO ${voiceState.channel.toUpperCase()}... (${voiceState.streamingSeconds}s)`
                   : `HOLD TO TALK (${voiceState.channel.toUpperCase()} CHAT)`}
               </Text>
               <Text style={styles.pttSubText}>
                 {isTransmitting
-                  ? 'Release button to send voice'
-                  : 'Push-To-Talk Voice Communication'}
+                  ? 'Real-Time VoIP Streaming Active'
+                  : 'Push-To-Talk Low Latency Voice'}
               </Text>
             </View>
             <VoiceSpeakingWaves isSpeaking={isTransmitting} size="medium" />
