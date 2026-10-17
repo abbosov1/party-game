@@ -9,6 +9,7 @@ interface AvatarProps {
   isHost?: boolean;
   isDead?: boolean;
   isSpeaking?: boolean;
+  isMutedLocally?: boolean;
 }
 
 export const Avatar: React.FC<AvatarProps> = ({
@@ -18,6 +19,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   isHost = false,
   isDead = false,
   isSpeaking = false,
+  isMutedLocally = false,
 }) => {
   const initial = name ? name.trim().charAt(0).toUpperCase() : '?';
 
@@ -48,6 +50,13 @@ export const Avatar: React.FC<AvatarProps> = ({
       {isSpeaking && (
         <View style={styles.speakingBadge}>
           <FontAwesome5 name="volume-up" size={9} color="#ffffff" />
+        </View>
+      )}
+
+      {/* Locally Muted Badge */}
+      {isMutedLocally && (
+        <View style={styles.mutedBadge}>
+          <FontAwesome5 name="volume-mute" size={8} color="#ffffff" />
         </View>
       )}
 
@@ -95,6 +104,16 @@ const styles = StyleSheet.create({
     bottom: -4,
     right: -4,
     backgroundColor: '#10b981',
+    borderRadius: 10,
+    padding: 3,
+    borderWidth: 1.5,
+    borderColor: '#0f172a',
+  },
+  mutedBadge: {
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    backgroundColor: '#ef4444',
     borderRadius: 10,
     padding: 3,
     borderWidth: 1.5,

@@ -71,13 +71,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch (e) {}
-    voiceService.toggleDeafen();
+    voiceService.toggleMasterSpeaker();
   };
 
   return (
     <View style={styles.container}>
       {/* 1. Active Speaker Banner */}
-      {voiceState.activeSpeaker && !voiceState.isDeafened && (
+      {voiceState.activeSpeaker && !voiceState.isSpeakerMuted && (
         <View style={styles.speakingBanner}>
           <Ionicons name="volume-high" size={16} color="#10b981" />
           <Text style={styles.speakingText}>
@@ -100,22 +100,22 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         <TouchableOpacity
           style={[
             styles.secondaryBtn,
-            voiceState.isDeafened && styles.secondaryBtnActive,
+            voiceState.isSpeakerMuted && styles.secondaryBtnActive,
           ]}
           onPress={handleToggleDeafen}
         >
           <Ionicons
-            name={voiceState.isDeafened ? 'volume-mute' : 'volume-high'}
+            name={voiceState.isSpeakerMuted ? 'volume-mute' : 'volume-high'}
             size={18}
-            color={voiceState.isDeafened ? '#ef4444' : '#94a3b8'}
+            color={voiceState.isSpeakerMuted ? '#ef4444' : '#94a3b8'}
           />
           <Text
             style={[
               styles.secondaryBtnText,
-              voiceState.isDeafened && { color: '#ef4444' },
+              voiceState.isSpeakerMuted && { color: '#ef4444' },
             ]}
           >
-            {voiceState.isDeafened ? 'MUTED' : 'SPEAKER'}
+            {voiceState.isSpeakerMuted ? 'MUTED' : 'SPEAKER'}
           </Text>
         </TouchableOpacity>
 

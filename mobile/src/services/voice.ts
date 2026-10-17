@@ -2,11 +2,21 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Alert } from 'react-native';
 import { wsService } from './websocket';
 
+export type VoiceChannel = 'all' | 'team' | 'ghost';
+export type MicMode = 'ptt' | 'open_mic';
+
 export interface VoiceState {
+  micMode: MicMode;
+  isMicMuted: boolean;
+  channel: VoiceChannel;
+  isSpeakerMuted: boolean;
+  speakerChannel: 'all' | 'team';
+  localMutedPlayerIds: string[];
+  playerVolumes: Record<string, number>;
+  activeSpeaker: { id: string; name: string; channel?: string } | null;
+  speakingPlayerIds: string[];
   isRecording: boolean;
   recordingSeconds: number;
-  isDeafened: boolean;
-  activeSpeaker: { id: string; name: string } | null;
   isAudioSupported: boolean;
 }
 
@@ -18,6 +28,7 @@ interface VoiceQueueItem {
   senderName: string;
   audioBase64: string;
   durationMs: number;
+  channel: VoiceChannel;
   isGhost: boolean;
 }
 
@@ -70,10 +81,20 @@ class VoiceChatService {
   private recordingTimer: NodeJS.Timeout | null = null;
   private isRecording: boolean = false;
   private recordingSeconds: number = 0;
-  private isDeafened: boolean = false;
-  private activeSpeaker: { id: string; name: string } | null = null;
+
+  // MLBB & PUBG Mobile Controls
+  private micMode: MicMode = 'ptt';
+  private isMicMuted: boolean = true;
+  private channel: VoiceChannel = 'all';
+  private isSpeakerMuted: boolean = false;
+  private speakerChannel: 'all' | 'team' = 'all';
+  private localMutedPlayerIds: Set<string> = new Set();
+  private playerVolumes: Map<string, number> = new Map();
+  private activeSpeaker: { id: string; name: string; channel?: string } | null = null;
+  private speakingPlayerIds: Set<string> = new Set();
+  private speakingClearTimers: Map<string, NodeJS.Timeout> = new Map();
+
   private listeners: Set<VoiceListener> = new Set();
-  
   private playbackQueue: VoiceQueueItem[] = [];
   private isPlaying: boolean = false;
   private unsubscribeWs: (() => void) | null = null;
@@ -105,13 +126,34 @@ class VoiceChatService {
 
     // Subscribe to incoming WebSocket voice messages
     this.unsubscribeWs = wsService.subscribe((data) => {
-      if (data && data.type === 'voice_broadcast') {
+      if (!data) return;
+
+      if (data.type === 'voice_broadcast') {
         this.handleIncomingVoice(data);
-      } else if (data && data.type === 'player_speaking_update') {
+      } else if (data.type === 'player_speaking_update') {
+        const pid = data.player_id;
         if (data.speaking) {
-          this.activeSpeaker = { id: data.player_id, name: 'Student' };
-        } else if (this.activeSpeaker?.id === data.player_id) {
-          this.activeSpeaker = null;
+          this.speakingPlayerIds.add(pid);
+          this.activeSpeaker = { id: pid, name: 'Player', channel: data.channel };
+
+          // Clear any existing timeout for this speaker
+          if (this.speakingClearTimers.has(pid)) {
+            clearTimeout(this.speakingClearTimers.get(pid)!);
+          }
+          // Auto-clear speaking status after 3.5s if no stop event arrived
+          const timer = setTimeout(() => {
+            this.speakingPlayerIds.delete(pid);
+            if (this.activeSpeaker?.id === pid) {
+              this.activeSpeaker = null;
+            }
+            this.notify();
+          }, 3500);
+          this.speakingClearTimers.set(pid, timer);
+        } else {
+          this.speakingPlayerIds.delete(pid);
+          if (this.activeSpeaker?.id === pid) {
+            this.activeSpeaker = null;
+          }
         }
         this.notify();
       }
@@ -131,11 +173,23 @@ class VoiceChatService {
   }
 
   public getState(): VoiceState {
+    const volumesObj: Record<string, number> = {};
+    this.playerVolumes.forEach((v, k) => {
+      volumesObj[k] = v;
+    });
+
     return {
+      micMode: this.micMode,
+      isMicMuted: this.isMicMuted,
+      channel: this.channel,
+      isSpeakerMuted: this.isSpeakerMuted,
+      speakerChannel: this.speakerChannel,
+      localMutedPlayerIds: Array.from(this.localMutedPlayerIds),
+      playerVolumes: volumesObj,
+      activeSpeaker: this.activeSpeaker,
+      speakingPlayerIds: Array.from(this.speakingPlayerIds),
       isRecording: this.isRecording,
       recordingSeconds: this.recordingSeconds,
-      isDeafened: this.isDeafened,
-      activeSpeaker: this.activeSpeaker,
       isAudioSupported: this.isAudioSupported(),
     };
   }
@@ -145,9 +199,79 @@ class VoiceChatService {
     this.listeners.forEach((l) => l(state));
   }
 
-  public toggleDeafen() {
-    this.isDeafened = !this.isDeafened;
-    if (this.isDeafened && this.currentPlayer) {
+  // ==================== PLAYER MODERATION CONTROLS ====================
+
+  /**
+   * Locally mute or unmute a specific player.
+   * When muted, this client drops all incoming voice packets from that player.
+   */
+  public toggleMutePlayer(playerId: string): boolean {
+    if (this.localMutedPlayerIds.has(playerId)) {
+      this.localMutedPlayerIds.delete(playerId);
+      this.notify();
+      return false; // now unmuted
+    } else {
+      this.localMutedPlayerIds.add(playerId);
+      // If currently playing their audio, stop it immediately
+      if (this.activeSpeaker?.id === playerId && this.currentPlayer) {
+        try {
+          if (typeof this.currentPlayer.stop === 'function') {
+            this.currentPlayer.stop();
+          } else if (typeof this.currentPlayer.stopAsync === 'function') {
+            this.currentPlayer.stopAsync();
+          }
+        } catch (e) {}
+        this.isPlaying = false;
+        this.activeSpeaker = null;
+        this.processPlaybackQueue();
+      }
+      this.notify();
+      return true; // now muted
+    }
+  }
+
+  public isPlayerMuted(playerId: string): boolean {
+    return this.localMutedPlayerIds.has(playerId);
+  }
+
+  public setPlayerVolume(playerId: string, volume: number) {
+    const clamped = Math.max(0, Math.min(1.0, volume));
+    this.playerVolumes.set(playerId, clamped);
+    this.notify();
+  }
+
+  public getPlayerVolume(playerId: string): number {
+    return this.playerVolumes.get(playerId) ?? 1.0;
+  }
+
+  // ==================== CHANNEL & MODE CONTROLS ====================
+
+  public setMicMode(mode: MicMode) {
+    this.micMode = mode;
+    if (mode === 'ptt') {
+      this.isMicMuted = true;
+      if (this.isRecording) {
+        this.cancelRecording();
+      }
+    } else {
+      this.isMicMuted = false;
+    }
+    this.notify();
+  }
+
+  public setChannel(channel: VoiceChannel) {
+    this.channel = channel;
+    this.notify();
+  }
+
+  public setSpeakerChannel(channel: 'all' | 'team') {
+    this.speakerChannel = channel;
+    this.notify();
+  }
+
+  public toggleMasterSpeaker(): boolean {
+    this.isSpeakerMuted = !this.isSpeakerMuted;
+    if (this.isSpeakerMuted && this.currentPlayer) {
       try {
         if (typeof this.currentPlayer.stop === 'function') {
           this.currentPlayer.stop();
@@ -160,7 +284,31 @@ class VoiceChatService {
       this.playbackQueue = [];
     }
     this.notify();
+    return this.isSpeakerMuted;
   }
+
+  public toggleMicMute(): boolean {
+    if (this.micMode === 'ptt') {
+      Alert.alert(
+        'Push-to-Talk (PTT) Active',
+        'Hold the microphone button to speak, or switch to Open Mic in Voice Settings.'
+      );
+      return this.isMicMuted;
+    }
+
+    this.isMicMuted = !this.isMicMuted;
+    if (this.isMicMuted) {
+      if (this.isRecording) {
+        this.stopAndSendRecording();
+      }
+    } else {
+      this.startRecording();
+    }
+    this.notify();
+    return this.isMicMuted;
+  }
+
+  // ==================== RECORDING / TRANSMITTING ====================
 
   public async startRecording(): Promise<boolean> {
     if (this.isRecording) {
@@ -170,8 +318,8 @@ class VoiceChatService {
     const engine = getAudioEngine();
     if (!engine) {
       Alert.alert(
-        'Voice Chat Client Note',
-        'Your Expo Go build does not include native microphone modules. All campus party games, live tribunal debates, and secret last words work 100% in chat!'
+        'Microphone Support',
+        'Voice chat requires microphone permissions. Make sure audio permissions are enabled.'
       );
       return false;
     }
@@ -236,8 +384,16 @@ class VoiceChatService {
       }
 
       this.isRecording = true;
+      this.isMicMuted = false;
       this.recordingSeconds = 0;
       this.recordingStartTime = Date.now();
+
+      // Broadcast real-time talking indicator to room
+      wsService.send({
+        type: 'voice_speaking',
+        speaking: true,
+        channel: this.channel,
+      });
 
       if (this.recordingTimer) {
         clearInterval(this.recordingTimer);
@@ -252,6 +408,7 @@ class VoiceChatService {
     } catch (err) {
       console.error('[Voice] Failed to start recording:', err);
       this.isRecording = false;
+      this.isMicMuted = true;
       this.activeRecorder = null;
       this.notify();
       return false;
@@ -272,8 +429,16 @@ class VoiceChatService {
     const currentRec = this.activeRecorder;
     this.activeRecorder = null;
     this.isRecording = false;
+    this.isMicMuted = this.micMode === 'ptt';
     this.recordingSeconds = 0;
     this.notify();
+
+    // Broadcast speaking stopped
+    wsService.send({
+      type: 'voice_speaking',
+      speaking: false,
+      channel: this.channel,
+    });
 
     try {
       let uri: string | null = null;
@@ -285,8 +450,8 @@ class VoiceChatService {
         uri = currentRec.uri;
       }
 
-      // Ignore accidental quick taps shorter than 350ms
-      if (!uri || durationMs < 350) {
+      // Ignore accidental quick taps shorter than 300ms
+      if (!uri || durationMs < 300) {
         if (uri) {
           await FileSystem.deleteAsync(uri, { idempotent: true });
         }
@@ -297,7 +462,6 @@ class VoiceChatService {
         encoding: FileSystem.EncodingType.Base64,
       });
 
-      // Cleanup local temp recording file
       try {
         await FileSystem.deleteAsync(uri, { idempotent: true });
       } catch (e) {}
@@ -307,6 +471,7 @@ class VoiceChatService {
           type: 'voice_message',
           audio_base64: base64Audio,
           duration_ms: durationMs,
+          channel: this.channel,
         });
       }
     } catch (err) {
@@ -325,8 +490,15 @@ class VoiceChatService {
     const currentRec = this.activeRecorder;
     this.activeRecorder = null;
     this.isRecording = false;
+    this.isMicMuted = this.micMode === 'ptt';
     this.recordingSeconds = 0;
     this.notify();
+
+    wsService.send({
+      type: 'voice_speaking',
+      speaking: false,
+      channel: this.channel,
+    });
 
     try {
       let uri: string | null = null;
@@ -343,17 +515,35 @@ class VoiceChatService {
     } catch (e) {}
   }
 
+  // ==================== INCOMING PLAYBACK & MODERATION FILTERING ====================
+
   private handleIncomingVoice(data: any) {
-    if (this.isDeafened) {
+    // 1. Master speaker mute check
+    if (this.isSpeakerMuted) {
+      return;
+    }
+
+    const senderId = data.sender_id;
+
+    // 2. Individual player mute check (PUBG / MLBB local mute)
+    if (this.localMutedPlayerIds.has(senderId)) {
+      console.log(`[Voice] Dropping audio from locally muted player: ${senderId}`);
+      return;
+    }
+
+    // 3. Listening channel check: if user only wants team voice
+    const incomingChannel = data.channel || 'all';
+    if (this.speakerChannel === 'team' && incomingChannel !== 'team') {
       return;
     }
 
     const item: VoiceQueueItem = {
       id: `${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      senderId: data.sender_id,
-      senderName: data.sender_name || 'Someone',
+      senderId: senderId,
+      senderName: data.sender_name || 'Player',
       audioBase64: data.audio_base64,
       durationMs: data.duration_ms || 2000,
+      channel: incomingChannel,
       isGhost: !!data.is_ghost,
     };
 
@@ -364,7 +554,7 @@ class VoiceChatService {
   }
 
   private async processPlaybackQueue() {
-    if (this.isDeafened || this.playbackQueue.length === 0) {
+    if (this.isSpeakerMuted || this.playbackQueue.length === 0) {
       this.isPlaying = false;
       this.activeSpeaker = null;
       this.notify();
@@ -380,9 +570,21 @@ class VoiceChatService {
       return;
     }
 
-    this.isPlaying = true;
     const item = this.playbackQueue.shift()!;
-    this.activeSpeaker = { id: item.senderId, name: item.senderName };
+
+    // Re-verify if player was muted while item was in queue
+    if (this.localMutedPlayerIds.has(item.senderId)) {
+      this.processPlaybackQueue();
+      return;
+    }
+
+    this.isPlaying = true;
+    this.activeSpeaker = {
+      id: item.senderId,
+      name: item.senderName,
+      channel: item.channel,
+    };
+    this.speakingPlayerIds.add(item.senderId);
     this.notify();
 
     const tempUri = `${FileSystem.cacheDirectory}incoming_voice_${item.id}.m4a`;
@@ -392,10 +594,16 @@ class VoiceChatService {
         encoding: FileSystem.EncodingType.Base64,
       });
 
+      // Individual player volume adjustment
+      const playerVol = this.playerVolumes.get(item.senderId) ?? 1.0;
+
       if (engine.type === 'expo-audio') {
         const { createAudioPlayer } = engine;
         const player = createAudioPlayer(tempUri);
         this.currentPlayer = player;
+        if (typeof player.setVolume === 'function') {
+          player.setVolume(playerVol);
+        }
         player.play();
 
         player.addListener('playbackStatusUpdate', async (status: any) => {
@@ -407,6 +615,7 @@ class VoiceChatService {
               player.release();
             } catch (e) {}
             this.currentPlayer = null;
+            this.speakingPlayerIds.delete(item.senderId);
             try {
               await FileSystem.deleteAsync(tempUri, { idempotent: true });
             } catch (e) {}
@@ -417,7 +626,7 @@ class VoiceChatService {
         const { Audio } = engine;
         const { sound } = await Audio.Sound.createAsync(
           { uri: tempUri },
-          { shouldPlay: true, volume: 1.0 }
+          { shouldPlay: true, volume: playerVol }
         );
         this.currentPlayer = sound;
 
@@ -427,6 +636,7 @@ class VoiceChatService {
               await sound.unloadAsync();
             } catch (e) {}
             this.currentPlayer = null;
+            this.speakingPlayerIds.delete(item.senderId);
             try {
               await FileSystem.deleteAsync(tempUri, { idempotent: true });
             } catch (e) {}
@@ -440,6 +650,7 @@ class VoiceChatService {
         await FileSystem.deleteAsync(tempUri, { idempotent: true });
       } catch (e) {}
       this.currentPlayer = null;
+      this.speakingPlayerIds.delete(item.senderId);
       this.processPlaybackQueue();
     }
   }

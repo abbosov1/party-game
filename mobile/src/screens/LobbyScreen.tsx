@@ -11,7 +11,9 @@ import {
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { LobbyState, Player } from '../types';
 import { Avatar } from '../components/Avatar';
-import { VoiceCallBanner } from '../components/VoiceCallBanner';
+import { InGameVoiceHUD } from '../components/InGameVoiceHUD';
+import { VoiceModerationModal } from '../components/VoiceModerationModal';
+import { VoiceSpeakingWaves } from '../components/VoiceSpeakingWaves';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
 import { buildHttpUrl } from '../constants';
@@ -32,6 +34,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onLeaveRoom,
 }) => {
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
+  const [showModerationModal, setShowModerationModal] = useState(false);
 
   useEffect(() => {
     return voiceService.subscribe(setVoiceState);
@@ -148,11 +151,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     color={p.avatar_color}
                     size={46}
                     isHost={p.is_host}
-                    isSpeaking={voiceState.activeSpeaker?.id === p.id}
+                    isSpeaking={voiceState.speakingPlayerIds.includes(p.id)}
+                    isMutedLocally={voiceState.localMutedPlayerIds.includes(p.id)}
                   />
-                  <Text style={styles.playerName} numberOfLines={1}>
-                    {p.nickname} {isMe && '(You)'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Text style={styles.playerName} numberOfLines={1}>
+                      {p.nickname} {isMe && '(You)'}
+                    </Text>
+                    <VoiceSpeakingWaves
+                      isSpeaking={voiceState.speakingPlayerIds.includes(p.id)}
+                      size="small"
+                    />
+                  </View>
                   {p.is_host && <Text style={styles.hostBadge}>HOST</Text>}
                 </View>
               );
@@ -161,17 +171,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </View>
       </ScrollView>
 
-      {/* Real-time Voice Call Banner */}
-      <View style={{ paddingHorizontal: 16 }}>
-        <VoiceCallBanner
-          roomCode={lobbyState.room_code}
-          myPlayerId={myPlayerId}
-          myNickname={myNickname}
-          serverHost={serverHost}
-          serverPort={serverPort}
-          channelLabel="LOBBY GROUP VOICE CHAT"
+      {/* In-Game PUBG/MLBB Voice HUD */}
+      <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+        <InGameVoiceHUD
+          onOpenModeration={() => setShowModerationModal(true)}
+          showPttButton={true}
         />
       </View>
+
+      {/* Voice Moderation & Scoreboard Sheet */}
+      <VoiceModerationModal
+        visible={showModerationModal}
+        onClose={() => setShowModerationModal(false)}
+        players={lobbyState.players}
+        myPlayerId={myPlayerId}
+      />
 
       {/* Start Game / Waiting Bar */}
       <View style={styles.bottomArea}>

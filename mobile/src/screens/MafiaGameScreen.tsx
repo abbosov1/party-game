@@ -14,7 +14,9 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import { MafiaGameState, Player, MafiaRole } from '../types';
 import { Avatar } from '../components/Avatar';
 import { RoleBadge } from '../components/RoleBadge';
-import { VoiceCallBanner } from '../components/VoiceCallBanner';
+import { InGameVoiceHUD } from '../components/InGameVoiceHUD';
+import { VoiceModerationModal } from '../components/VoiceModerationModal';
+import { VoiceSpeakingWaves } from '../components/VoiceSpeakingWaves';
 import { wsService } from '../services/websocket';
 import { voiceService, VoiceState } from '../services/voice';
 
@@ -40,6 +42,7 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [lastWordsDraft, setLastWordsDraft] = useState('');
   const [showChatModal, setShowChatModal] = useState(false);
+  const [showModerationModal, setShowModerationModal] = useState(false);
   const [lastPhase, setLastPhase] = useState<string>('');
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
@@ -312,7 +315,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                             name={target.nickname}
                             color={target.avatar_color}
                             size={40}
-                            isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                            isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
+                            isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
                           />
                           <Text style={styles.targetName}>{target.nickname}</Text>
                           {isSelected && <Text style={styles.selectedTag}>TARGET LOCKED</Text>}
@@ -439,7 +443,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                                 name={target.nickname}
                                 color={target.avatar_color}
                                 size={38}
-                                isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                                isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
+                                isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
                               />
                               <Text style={styles.targetName}>{target.nickname}</Text>
 
@@ -560,7 +565,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                           name={target.nickname}
                           color={target.avatar_color}
                           size={40}
-                          isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                          isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
+                          isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
                         />
                         <Text style={styles.targetName}>
                           {target.nickname} {isSelf && '(You)'}
@@ -677,9 +683,16 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                     name={player.nickname}
                     color={player.avatar_color}
                     size={44}
-                    isSpeaking={voiceState.activeSpeaker?.id === player.id}
+                    isSpeaking={voiceState.speakingPlayerIds.includes(player.id)}
+                    isMutedLocally={voiceState.localMutedPlayerIds.includes(player.id)}
                   />
-                  <Text style={styles.targetName}>{player.nickname}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Text style={styles.targetName}>{player.nickname}</Text>
+                    <VoiceSpeakingWaves
+                      isSpeaking={voiceState.speakingPlayerIds.includes(player.id)}
+                      size="small"
+                    />
+                  </View>
                 </View>
               ))}
             </View>
@@ -715,7 +728,8 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                         name={target.nickname}
                         color={target.avatar_color}
                         size={42}
-                        isSpeaking={voiceState.activeSpeaker?.id === target.id}
+                        isSpeaking={voiceState.speakingPlayerIds.includes(target.id)}
+                        isMutedLocally={voiceState.localMutedPlayerIds.includes(target.id)}
                       />
                       <Text style={styles.targetName}>{target.nickname}</Text>
                       {votesCount > 0 && (
@@ -765,12 +779,13 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
                   );
                   return (
                     <>
-                      <Avatar
-                        name={defCandidate?.nickname || '?'}
-                        color={defCandidate?.avatar_color || '#fbbf24'}
-                        size={60}
-                        isSpeaking={voiceState.activeSpeaker?.id === defCandidate?.id}
-                      />
+                        <Avatar
+                          name={defCandidate?.nickname || '?'}
+                          color={defCandidate?.avatar_color || '#fbbf24'}
+                          size={60}
+                          isSpeaking={defCandidate ? voiceState.speakingPlayerIds.includes(defCandidate.id) : false}
+                          isMutedLocally={defCandidate ? voiceState.localMutedPlayerIds.includes(defCandidate.id) : false}
+                        />
                       <Text style={styles.defenseCandidateText}>
                         Accused Student: {defCandidate?.nickname}
                       </Text>
@@ -882,17 +897,21 @@ export const MafiaGameScreen: React.FC<MafiaGameScreenProps> = ({
         )}
       </ScrollView>
 
-      {/* Real-time Voice Call Banner */}
+      {/* In-Game PUBG/MLBB Voice HUD */}
       <View style={styles.voiceBarWrapper}>
-        <VoiceCallBanner
-          roomCode={roomCode}
-          myPlayerId={myPlayerId}
-          myNickname={myNickname}
-          serverHost={serverHost}
-          serverPort={serverPort}
-          channelLabel={isAlive ? 'CAMPUS GROUP VOICE CALL' : 'GRAVEYARD VOICE CALL'}
+        <InGameVoiceHUD
+          onOpenModeration={() => setShowModerationModal(true)}
+          showPttButton={isAlive}
         />
       </View>
+
+      {/* Voice Moderation & Player List Modal */}
+      <VoiceModerationModal
+        visible={showModerationModal}
+        onClose={() => setShowModerationModal(false)}
+        players={gameState.players}
+        myPlayerId={myPlayerId}
+      />
 
       {/* ================= CHAT MODAL (MAIN vs GRAVEYARD) ================= */}
       <Modal visible={showChatModal} animationType="slide" transparent={false}>
