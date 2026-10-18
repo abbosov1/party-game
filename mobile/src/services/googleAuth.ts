@@ -7,13 +7,16 @@ WebBrowser.maybeCompleteAuthSession();
 
 export const GOOGLE_CLIENT_ID_STORAGE_KEY = '@campus_party_google_client_id';
 
-// Official Google Cloud OAuth credentials
+// Official Google Cloud OAuth credentials (loaded from .env if defined)
 export const DEFAULT_GOOGLE_CLIENT_ID =
+  process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ||
   '1048666939206-189ioqrice49jv9cbqfukb6fvc4fboc7.apps.googleusercontent.com';
 export const DEFAULT_GOOGLE_CLIENT_SECRET =
+  process.env.EXPO_PUBLIC_GOOGLE_CLIENT_SECRET ||
   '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';
 
 export const TUNNEL_CALLBACK_URL =
+  process.env.EXPO_PUBLIC_GOOGLE_CALLBACK_URL ||
   'https://promoderation-renato-doctorally.ngrok-free.dev/api/auth/google/callback';
 
 export interface GoogleAuthResult {

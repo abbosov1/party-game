@@ -3,8 +3,24 @@ import re
 import sqlite3
 import time
 from typing import Optional, List, Dict, Any, Tuple
+from dotenv import load_dotenv
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "party_game.db")
+# Load .env from root or current directory
+root_env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env")
+if os.path.exists(root_env_path):
+    load_dotenv(root_env_path)
+load_dotenv()
+
+_raw_db = os.getenv("DATABASE_URL") or os.getenv("DB_PATH") or "party_game.db"
+if _raw_db.startswith("sqlite:///"):
+    _clean_db = _raw_db.replace("sqlite:///", "")
+else:
+    _clean_db = _raw_db
+
+if os.path.isabs(_clean_db):
+    DB_PATH = _clean_db
+else:
+    DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), _clean_db)
 
 USERNAME_REGEX = re.compile(r"^[a-zA-Z0-9_]{3,24}$")
 

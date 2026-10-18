@@ -1,7 +1,8 @@
 import { NativeModules, Platform } from 'react-native';
 import Constants from 'expo-constants';
 
-export const TUNNEL_BACKEND_HOST = 'promoderation-renato-doctorally.ngrok-free.dev';
+export const TUNNEL_BACKEND_HOST =
+  process.env.EXPO_PUBLIC_TUNNEL_BACKEND_HOST || 'promoderation-renato-doctorally.ngrok-free.dev';
 
 export const getAutoServerHost = (): string => {
   // 1. If running in Expo Tunnel mode, automatically point to the backend tunnel!
@@ -27,11 +28,11 @@ export const getAutoServerHost = (): string => {
     }
   }
 
-  // 4. Fallback to active Wi-Fi IP
-  return '192.168.0.160';
+  // 4. Fallback to active Wi-Fi IP from env or default
+  return process.env.EXPO_PUBLIC_LOCAL_FALLBACK_IP || '192.168.0.160';
 };
 
-export const DEFAULT_PORT = '8001';
+export const DEFAULT_PORT = process.env.EXPO_PUBLIC_DEFAULT_PORT || '8001';
 
 export const buildHttpUrl = (serverHost: string, serverPort: string, path: string = ''): string => {
   let host = (serverHost || '').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
