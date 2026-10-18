@@ -1,5 +1,4 @@
 import * as WebBrowser from 'expo-web-browser';
-import * as AuthSession from 'expo-auth-session';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
@@ -8,11 +7,14 @@ WebBrowser.maybeCompleteAuthSession();
 
 export const GOOGLE_CLIENT_ID_STORAGE_KEY = '@campus_party_google_client_id';
 
-// Official Google Cloud OAuth credentials provided by user
+// Official Google Cloud OAuth credentials
 export const DEFAULT_GOOGLE_CLIENT_ID =
   '1048666939206-189ioqrice49jv9cbqfukb6fvc4fboc7.apps.googleusercontent.com';
 export const DEFAULT_GOOGLE_CLIENT_SECRET =
   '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';
+
+export const TUNNEL_CALLBACK_URL =
+  'https://promoderation-renato-doctorally.ngrok-free.dev/api/auth/google/callback';
 
 export interface GoogleAuthResult {
   token?: string;
@@ -55,12 +57,14 @@ export const googleAuthService = {
       );
     }
 
-    // Authorized redirect URIs configured in Google Cloud Console
-    // http://localhost:8081 is intercepted directly by native WebBrowser / ASWebAuthenticationSession
-    const redirectUri =
-      Platform.OS === 'web' && typeof window !== 'undefined' && window.location.origin
-        ? window.location.origin
-        : 'http://localhost:8081';
+    const isWeb = Platform.OS === 'web';
+    // Web uses localhost:8081; Mobile uses public HTTPS tunnel callback which deep-links to partygame://
+    const redirectUri = isWeb
+      ? (typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'http://localhost:8081')
+      : TUNNEL_CALLBACK_URL;
+
+    // What WebBrowser listens for to close the browser session
+    const returnUrl = isWeb ? redirectUri : 'partygame://';
 
     const nonce = Math.random().toString(36).substring(2) + Date.now().toString(36);
 
@@ -75,9 +79,10 @@ export const googleAuthService = {
       `nonce=${nonce}`;
 
     console.log('Opening official Google OAuth URL:', authUrl);
+    console.log('Listening for return URL:', returnUrl);
 
     // Opens real native Safari / Chrome browser
-    const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
+    const result = await WebBrowser.openAuthSessionAsync(authUrl, returnUrl);
 
     if (result.type !== 'success' || !result.url) {
       if (result.type === 'cancel' || result.type === 'dismiss') {
@@ -86,7 +91,7 @@ export const googleAuthService = {
       throw new Error(`Google авторизация отменена или не удалась (статус: ${result.type})`);
     }
 
-    // Parse tokens from redirect URL (#access_token=... or ?access_token=... or ?code=...)
+    // Parse tokens from return URL
     const url = result.url;
     let params: URLSearchParams;
     if (url.includes('#')) {

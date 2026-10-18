@@ -3,6 +3,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from .models import (
     Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType,
@@ -84,6 +85,93 @@ async def google_login(req: GoogleLoginRequest):
     except Exception as e:
         print(f"Error in google_login: {e}")
         raise HTTPException(status_code=400, detail=f"Authentication error: {str(e)}")
+
+@app.get("/api/auth/google/callback", response_class=HTMLResponse)
+def google_oauth_callback():
+    html_content = """<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Party Game - Успешный вход</title>
+  <style>
+    body {
+      background-color: #060b14;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      box-sizing: border-box;
+      text-align: center;
+    }
+    .card {
+      background: #0d1527;
+      border: 1.5px solid rgba(56, 189, 248, 0.3);
+      border-radius: 24px;
+      padding: 36px 24px;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    .icon {
+      font-size: 52px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      font-weight: 800;
+      color: #38bdf8;
+    }
+    p {
+      color: #94a3b8;
+      font-size: 14px;
+      line-height: 20px;
+      margin-bottom: 24px;
+    }
+    .btn {
+      display: block;
+      background: #38bdf8;
+      color: #041e49;
+      font-weight: 800;
+      font-size: 15px;
+      padding: 14px 20px;
+      border-radius: 14px;
+      text-decoration: none;
+      letter-spacing: 0.3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">🎮</div>
+    <h2>Вход выполнен!</h2>
+    <p>Возвращаемся в приложение Party Game...</p>
+    <a id="openAppBtn" class="btn" href="#">Открыть Party Game</a>
+  </div>
+
+  <script>
+    var hash = window.location.hash || "";
+    var search = window.location.search || "";
+    var paramsStr = hash.replace(/^#/, "") || search.replace(/^\\?/, "");
+
+    var deepLink = "partygame://auth?" + paramsStr;
+    document.getElementById("openAppBtn").href = deepLink;
+
+    // Immediately trigger deep link back to app
+    setTimeout(function() {
+      window.location.href = deepLink;
+    }, 200);
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html_content)
+
 
 @app.get("/api/users/search")
 def search_student_users(q: str = Query("", min_length=1), current_user_id: str = ""):
