@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import { FontAwesome5, Ionicons, AntDesign } from '@expo/vector-icons';
 import { authService } from '../services/auth';
 import { UserProfile } from '../types';
 import { buildHttpUrl } from '../constants';
-import { GoogleSignInModal } from '../components/GoogleSignInModal';
+import { googleAuthService } from '../services/googleAuth';
 
 interface LoginScreenProps {
   serverHost: string;
@@ -32,8 +32,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState('');
   const [testingConnection, setTestingConnection] = useState(false);
+
+  useEffect(() => {
+    googleAuthService.getStoredClientId().then((id) => setGoogleClientId(id));
+  }, []);
 
   const getBaseUrl = () => buildHttpUrl(serverHost, serverPort);
 
@@ -55,29 +59,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const handleGoogleAuthSuccess = async (data: {
-    email: string;
-    name?: string;
-    googleId?: string;
-  }) => {
-    setShowGoogleModal(false);
-    const cleanName = data.name
-      ? data.name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '')
-      : '';
-    const emailPrefix = data.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-    const suggestedUsername =
-      cleanName.length >= 3 ? cleanName.slice(0, 20) : emailPrefix.slice(0, 20) || 'student';
-
+  const handleStartGoogleAuth = async () => {
+    setIsLoading(true);
     try {
+      const authResult = await googleAuthService.signInWithGoogle(googleClientId);
+      if (!authResult) {
+        setIsLoading(false);
+        return; // User cancelled browser session
+      }
+
+      const email = authResult.email;
+      const cleanName = authResult.name
+        ? authResult.name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '')
+        : '';
+      const emailPrefix = email ? email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') : 'student';
+      const suggestedUsername =
+        cleanName.length >= 3 ? cleanName.slice(0, 20) : emailPrefix.slice(0, 20) || 'student';
+
       const user = await authService.loginWithGoogle(serverHost, serverPort, {
-        google_id: data.googleId,
-        email: data.email,
+        token: authResult.token,
+        google_id: authResult.googleId,
+        email: authResult.email,
         suggested_username: suggestedUsername,
         avatar_color: '#6366f1',
       });
       onLoginSuccess(user);
     } catch (err: any) {
-      Alert.alert('Ошибка входа', err.message || 'Не удалось завершить вход через Google');
+      if (err.message && err.message.includes('CLIENT_ID_REQUIRED')) {
+        Alert.alert(
+          'Требуется Google Client ID',
+          'Для открытия официального окна Google (accounts.google.com) укажите Google OAuth Client ID из Google Cloud Console (console.cloud.google.com) в настройках.',
+          [
+            { text: 'Открыть настройки', onPress: () => setShowSettings(true) },
+            { text: 'Отмена', style: 'cancel' },
+          ]
+        );
+      } else {
+        Alert.alert('Ошибка входа через Google', err.message || 'Не удалось выполнить авторизацию');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -119,6 +138,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <Text style={styles.settingsHint}>
             Подключение к: {getBaseUrl()}
           </Text>
+
+          <Text style={[styles.settingsLabel, { marginTop: 16 }]}>
+            Google Client ID (Google Cloud Console):
+          </Text>
+          <TextInput
+            style={styles.settingsInput}
+            value={googleClientId}
+            onChangeText={(val) => {
+              setGoogleClientId(val);
+              googleAuthService.setStoredClientId(val);
+            }}
+            placeholder="xxxxxx.apps.googleusercontent.com"
+            placeholderTextColor="#64748b"
+            autoCapitalize="none"
+          />
+          <Text style={styles.settingsHint}>
+            Используется для открытия официального входа accounts.google.com
+          </Text>
         </View>
       )}
 
@@ -142,7 +179,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         <TouchableOpacity
           style={[styles.googleBtn, isLoading && styles.btnDisabled]}
-          onPress={() => setShowGoogleModal(true)}
+          onPress={handleStartGoogleAuth}
           disabled={isLoading}
           activeOpacity={0.8}
         >
@@ -158,7 +195,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <View style={styles.infoBox}>
           <Ionicons name="shield-checkmark-outline" size={18} color="#38bdf8" />
           <Text style={styles.infoBoxText}>
-            Вход осуществляется через защищенный интерфейс Google с возможностью выбора аккаунта.
+            Вход открывает официальный защищенный интерфейс accounts.google.com в системном браузере.
           </Text>
         </View>
       </View>
@@ -166,16 +203,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {isLoading && (
         <View style={styles.loadingOverlay}>
           <ActivityIndicator size="large" color="#6366f1" />
-          <Text style={styles.loadingText}>Авторизация через Google...</Text>
+          <Text style={styles.loadingText}>Открытие Google Auth...</Text>
         </View>
       )}
-
-      {/* Real Google Account Chooser & Login Modal */}
-      <GoogleSignInModal
-        visible={showGoogleModal}
-        onClose={() => setShowGoogleModal(false)}
-        onSuccess={handleGoogleAuthSuccess}
-      />
     </ScrollView>
   );
 };
