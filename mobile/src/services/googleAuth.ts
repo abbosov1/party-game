@@ -1,7 +1,7 @@
-import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import * as WebBrowser from 'expo-web-browser';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+import { Platform, NativeModules, TurboModuleRegistry } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 
 // Ensure browser session can complete redirect in Expo Go and Web
 WebBrowser.maybeCompleteAuthSession();
@@ -34,16 +34,50 @@ export interface GoogleAuthResult {
   photo?: string;
 }
 
+/**
+ * Safely checks if native RNGoogleSignin is compiled and available in the current binary.
+ * In Expo Go, this returns null without calling TurboModuleRegistry.getEnforcing(), preventing crashes.
+ */
+function getNativeGoogleSigninModule(): any | null {
+  // Never attempt native TurboModule in Expo Go
+  if (
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+    (Constants as any).appOwnership === 'expo'
+  ) {
+    return null;
+  }
+
+  try {
+    const hasTurbo =
+      typeof TurboModuleRegistry?.get === 'function'
+        ? TurboModuleRegistry.get('RNGoogleSignin')
+        : null;
+    const hasBridge = (NativeModules as any)?.RNGoogleSignin;
+
+    if (!hasTurbo && !hasBridge) {
+      return null;
+    }
+
+    // Module is registered in native binary (e.g. standalone or custom dev client build)
+    return require('@react-native-google-signin/google-signin');
+  } catch {
+    return null;
+  }
+}
+
 export const googleAuthService = {
   /**
    * Configures native Google Sign-In with Web Client ID and iOS Client ID.
    */
   configure(customWebClientId?: string, customIosClientId?: string): void {
+    const nativeModule = getNativeGoogleSigninModule();
+    if (!nativeModule?.GoogleSignin) return;
+
     const webClientId = (customWebClientId || DEFAULT_GOOGLE_WEB_CLIENT_ID || '').trim();
     const iosClientId = (customIosClientId || DEFAULT_GOOGLE_IOS_CLIENT_ID || '').trim();
 
     try {
-      GoogleSignin.configure({
+      nativeModule.GoogleSignin.configure({
         webClientId: webClientId.length > 0 ? webClientId : undefined,
         iosClientId: iosClientId.length > 0 ? iosClientId : undefined,
         offlineAccess: false,
@@ -81,42 +115,48 @@ export const googleAuthService = {
    */
   async signInWithGoogle(customClientId?: string): Promise<GoogleAuthResult | null> {
     const activeClientId = customClientId || (await this.getStoredClientId());
+    const nativeModule = getNativeGoogleSigninModule();
 
-    // 1. Try Native Google Sign-In first
-    try {
-      this.configure(activeClientId);
-      if (Platform.OS === 'android') {
-        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      }
+    // 1. Try Native Google Sign-In first if available
+    if (nativeModule?.GoogleSignin) {
+      try {
+        const { GoogleSignin, statusCodes } = nativeModule;
+        this.configure(activeClientId);
+        if (Platform.OS === 'android') {
+          await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        }
 
-      const response = await GoogleSignin.signIn();
-      if ((response as any).type === 'cancelled') {
-        return null;
-      }
+        const response = await GoogleSignin.signIn();
+        if ((response as any).type === 'cancelled') {
+          return null;
+        }
 
-      const payload = (response as any).data || response;
-      const idToken = payload.idToken || (response as any).idToken;
-      const user = payload.user || (response as any).user || {};
+        const payload = (response as any).data || response;
+        const idToken = payload.idToken || (response as any).idToken;
+        const user = payload.user || (response as any).user || {};
 
-      if (idToken) {
-        return {
-          token: idToken,
-          idToken: idToken,
-          email: user.email || '',
-          name: user.name || '',
-          googleId: user.id || '',
-          photo: user.photo || '',
-        };
+        if (idToken) {
+          return {
+            token: idToken,
+            idToken: idToken,
+            email: user.email || '',
+            name: user.name || '',
+            googleId: user.id || '',
+            photo: user.photo || '',
+          };
+        }
+      } catch (nativeErr: any) {
+        if (
+          nativeErr?.code === 'SIGN_IN_CANCELLED' ||
+          nativeErr?.code === nativeModule?.statusCodes?.SIGN_IN_CANCELLED
+        ) {
+          return null;
+        }
+        console.log('Native GoogleSignin unavailable or errored, using WebBrowser OAuth flow...');
       }
-    } catch (nativeErr: any) {
-      if (nativeErr?.code === statusCodes?.SIGN_IN_CANCELLED) {
-        return null;
-      }
-      // If running inside Expo Go, native module throws; seamlessly fallback to WebBrowser
-      console.log('Native GoogleSignin unavailable (e.g. in Expo Go), using WebBrowser OAuth flow...');
     }
 
-    // 2. Universal WebBrowser OAuth 2.0 fallback
+    // 2. Universal WebBrowser OAuth 2.0 fallback (Expo Go & Web)
     return await this.signInWithWebBrowser(activeClientId);
   },
 
@@ -201,8 +241,10 @@ export const googleAuthService = {
   },
 
   async signOut(): Promise<void> {
+    const nativeModule = getNativeGoogleSigninModule();
+    if (!nativeModule?.GoogleSignin) return;
     try {
-      await GoogleSignin.signOut();
+      await nativeModule.GoogleSignin.signOut();
     } catch (e) {
       // Ignore if not initialized
     }
