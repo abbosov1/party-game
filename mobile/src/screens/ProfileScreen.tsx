@@ -18,6 +18,7 @@ import { AVATAR_COLORS } from '../constants';
 import { authService } from '../services/auth';
 import { useLanguage } from '../i18n/LanguageContext';
 import { formatCourse } from '../i18n/formatters';
+import { getRoleDisplayName } from '../components/RoleBadge';
 
 interface ProfileScreenProps {
   user: UserProfile;
@@ -151,19 +152,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const hours = String(d.getHours()).padStart(2, '0');
     const minutes = String(d.getMinutes()).padStart(2, '0');
     if (isToday) {
-      return `${language === 'ru' ? 'Сегодня' : 'Bugun'}, ${hours}:${minutes}`;
+      return `${t('history_today')}, ${hours}:${minutes}`;
     }
     const monthsRu = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-    const monthsUz = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
-    const m = language === 'ru' ? monthsRu[d.getMonth()] : monthsUz[d.getMonth()];
+    const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const m = language === 'ru' ? monthsRu[d.getMonth()] : monthsEn[d.getMonth()];
     return `${d.getDate()} ${m}, ${hours}:${minutes}`;
   };
 
   const formatDuration = (sec: number): string => {
-    if (!sec || sec < 60) return `${sec || 0}s`;
+    if (!sec || sec < 60) return language === 'ru' ? `${sec || 0}с` : `${sec || 0}s`;
     const m = Math.floor(sec / 60);
     const s = sec % 60;
-    return `${m}m ${s}s`;
+    return language === 'ru' ? `${m}м ${s}с` : `${m}m ${s}s`;
   };
 
   const filteredHistory = historyList.filter((item) => {
@@ -382,7 +383,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <FontAwesome5 name="history" size={16} color="#38bdf8" />
               <Text style={styles.sectionTitle}>
-                {language === 'ru' ? 'История матчей' : 'O\'yinlar tarixi'}
+                {t('history_title')}
               </Text>
             </View>
             <TouchableOpacity onPress={loadHistory} disabled={isLoadingHistory} style={styles.refreshBtn}>
@@ -394,7 +395,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {statsSummary?.recent_form && statsSummary.recent_form.length > 0 && (
             <View style={styles.formRow}>
               <Text style={styles.formLabel}>
-                {language === 'ru' ? 'Форма:' : 'Forma:'}
+                {t('history_form')}
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {statsSummary.recent_form.map((f: string, i: number) => (
@@ -412,7 +413,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {statsSummary?.current_streak?.count > 1 && (
                 <View style={styles.streakBadge}>
                   <Text style={styles.streakText}>
-                    🔥 {statsSummary.current_streak.count} {statsSummary.current_streak.type === 'win' ? (language === 'ru' ? 'побед подряд' : 'g\'alaba seriyasi') : (language === 'ru' ? 'поражения' : 'mag\'lubiyat')}
+                    🔥 {statsSummary.current_streak.count} {statsSummary.current_streak.type === 'win' ? t('history_streak_wins') : t('history_streak_losses')}
                   </Text>
                 </View>
               )}
@@ -429,10 +430,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               >
                 <Text style={[styles.filterTabText, historyFilter === tabKey && styles.filterTabTextActive]}>
                   {tabKey === 'all'
-                    ? (language === 'ru' ? 'Все' : 'Barchasi')
+                    ? t('history_filter_all')
                     : tabKey === 'won'
-                    ? (language === 'ru' ? 'Победы' : 'G\'alabalar')
-                    : (language === 'ru' ? 'Поражения' : 'Mag\'lubiyatlar')}
+                    ? t('history_filter_won')
+                    : t('history_filter_lost')}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -443,13 +444,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={{ paddingVertical: 24, alignItems: 'center' }}>
               <ActivityIndicator size="small" color="#38bdf8" />
               <Text style={styles.loadingHistoryText}>
-                {language === 'ru' ? 'Загрузка истории игр...' : 'O\'yinlar tarixi yuklanmoqda...'}
+                {t('history_loading')}
               </Text>
             </View>
           ) : filteredHistory.length > 0 ? (
             <View style={{ gap: 10 }}>
               {filteredHistory.map((item) => {
                 const isWin = item.won;
+                const translatedRoleName = getRoleDisplayName(item.role, language) || item.role_name || item.role;
                 return (
                   <View key={item.id} style={[styles.matchCard, isWin ? styles.matchWonBorder : styles.matchLostBorder]}>
                     {/* Top row: Role, Emoji, and Outcome badge */}
@@ -457,7 +459,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
                         <Text style={styles.matchEmoji}>{item.emoji || '🎭'}</Text>
                         <View>
-                          <Text style={styles.matchRoleName}>{item.role_name || item.role}</Text>
+                          <Text style={styles.matchRoleName}>{translatedRoleName}</Text>
                           <Text style={styles.matchMetaText}>
                             {item.game_type === 'mafia' ? '🕵️ Mafia' : item.game_type.toUpperCase()} • #{item.room_code}
                           </Text>
@@ -466,7 +468,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
                       <View style={[styles.outcomeBadge, isWin ? styles.outcomeBadgeWon : styles.outcomeBadgeLost]}>
                         <Text style={[styles.outcomeText, isWin ? styles.outcomeTextWon : styles.outcomeTextLost]}>
-                          {isWin ? (language === 'ru' ? '+25 ПОБЕДА' : '+25 G\'ALABA') : (language === 'ru' ? '-15 ПОРАЖЕНИЕ' : '-15 MAG\'LUBIYAT')}
+                          {isWin ? t('history_outcome_win') : t('history_outcome_lost')}
                         </Text>
                       </View>
                     </View>
@@ -476,9 +478,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       <View style={styles.detailItem}>
                         <Ionicons name={item.survived ? 'shield-checkmark' : 'skull-outline'} size={13} color={item.survived ? '#34d399' : '#94a3b8'} />
                         <Text style={styles.detailText}>
-                          {item.survived
-                            ? (language === 'ru' ? 'Выжил' : 'Tirik qoldi')
-                            : (language === 'ru' ? 'Выбыл' : 'Chiqib ketdi')}
+                          {item.survived ? t('history_survived') : t('history_eliminated')}
                         </Text>
                       </View>
 
@@ -489,7 +489,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
                       <View style={styles.detailItem}>
                         <Ionicons name="people-outline" size={13} color="#94a3b8" />
-                        <Text style={styles.detailText}>{item.total_players} {language === 'ru' ? 'игр.' : 'o\'yinchi'}</Text>
+                        <Text style={styles.detailText}>{item.total_players} {t('history_players_short')}</Text>
                       </View>
 
                       <Text style={styles.matchDateText}>{formatMatchTime(item.played_at)}</Text>
@@ -502,12 +502,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={styles.emptyMasteryBox}>
               <FontAwesome5 name="ghost" size={24} color="#64748b" style={{ marginBottom: 6 }} />
               <Text style={styles.emptyMasteryTitle}>
-                {language === 'ru' ? 'Нет сыгранных матчей' : 'Hozircha o\'yinlar yo\'q'}
+                {t('history_empty_title')}
               </Text>
               <Text style={styles.emptyMasteryDesc}>
-                {language === 'ru'
-                  ? 'Сыграйте свой первый матч в Мафию, чтобы открыть историю достижений!'
-                  : 'Do\'stlaringiz bilan birinchi o\'yiningizni o\'ynang va tarixingizni yarating!'}
+                {t('history_empty_desc')}
               </Text>
             </View>
           )}

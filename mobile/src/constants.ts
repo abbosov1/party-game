@@ -5,13 +5,13 @@ export const TUNNEL_BACKEND_HOST =
   process.env.EXPO_PUBLIC_TUNNEL_BACKEND_HOST || 'promoderation-renato-doctorally.ngrok-free.dev';
 
 export const getAutoServerHost = (): string => {
-  // 1. If running in Expo Tunnel mode, automatically point to the backend tunnel!
-  const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest?.debuggerHost;
-  if (hostUri && (hostUri.includes('exp.direct') || hostUri.includes('ngrok'))) {
+  // 1. If public TUNNEL_BACKEND_HOST is configured, always prefer it for seamless multiplayer across different Wi-Fi & cellular networks!
+  if (TUNNEL_BACKEND_HOST && TUNNEL_BACKEND_HOST.includes('.') && !TUNNEL_BACKEND_HOST.startsWith('192.')) {
     return TUNNEL_BACKEND_HOST;
   }
 
   // 2. Try Expo Constants hostUri (e.g. "10.18.8.209:8081" -> "10.18.8.209")
+  const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest?.debuggerHost;
   if (hostUri) {
     const ip = hostUri.split(':')[0];
     if (ip && ip !== 'localhost' && ip !== '127.0.0.1') {

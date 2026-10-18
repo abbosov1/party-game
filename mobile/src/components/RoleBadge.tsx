@@ -466,3 +466,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
 });
+
+export const getRoleDisplayName = (roleKey: string, lang: 'ru' | 'en'): string => {
+  const isRu = lang === 'ru';
+  switch ((roleKey || '').toLowerCase()) {
+    case 'don': return isRu ? 'Дон Мафии' : 'Mafia Don';
+    case 'mafia': return isRu ? 'Мафия' : 'Mafia';
+    case 'lawyer': return isRu ? 'Адвокат' : 'Lawyer';
+    case 'don_wife': return isRu ? 'Жена Дона' : "Don's Wife";
+    case 'mistress': return isRu ? 'Любовница' : 'Mistress';
+    case 'detective': return isRu ? 'Детектив' : 'Detective';
+    case 'sheriff': return isRu ? 'Шериф' : 'Sheriff';
+    case 'sergeant': return isRu ? 'Сержант' : 'Sergeant';
+    case 'doctor': return isRu ? 'Доктор' : 'Doctor';
+    case 'bodyguard': return isRu ? 'Телохранитель' : 'Bodyguard';
+    case 'student': return isRu ? 'Студент' : 'Student';
+    case 'journalist': return isRu ? 'Журналист' : 'Journalist';
+    case 'mirror': return isRu ? 'Зеркало' : 'Mirror';
+    case 'witness': return isRu ? 'Свидетель' : 'Witness';
+    case 'judge': return isRu ? 'Судья' : 'Judge';
+    case 'president': return isRu ? 'Президент' : 'President';
+    case 'citizen': return isRu ? 'Мирный житель' : 'Citizen';
+    case 'maniac': return isRu ? 'Маньяк' : 'Maniac';
+    case 'terrorist': return isRu ? 'Террорист' : 'Terrorist';
+    case 'suicide': return isRu ? 'Самоубийца' : 'Suicide';
+    case 'kamikaze': return isRu ? 'Камикадзе' : 'Kamikaze';
+    case 'bartender': return isRu ? 'Бармен' : 'Bartender';
+    case 'hobo': return isRu ? 'Бомж' : 'Hobo';
+    case 'paparazzi': return isRu ? 'Папарацци' : 'Paparazzi';
+    case 'fan': return isRu ? 'Фанат' : 'Fan';
+    default: return roleKey;
+  }
+};
+

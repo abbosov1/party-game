@@ -105,6 +105,7 @@ async def verify_google_token(token: str) -> Optional[Dict[str, Any]]:
         return verified
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
+            # 1. Try tokeninfo as id_token
             res = await client.get(f"https://oauth2.googleapis.com/tokeninfo?id_token={token}")
             if res.status_code == 200:
                 data = res.json()
@@ -114,6 +115,21 @@ async def verify_google_token(token: str) -> Optional[Dict[str, Any]]:
                     "name": data.get("name", ""),
                     "picture": data.get("picture", ""),
                     "sub": data.get("sub"),
+                }
+
+            # 2. Try tokeninfo as access_token
+            res2 = await client.get(f"https://oauth2.googleapis.com/tokeninfo?access_token={token}")
+            if res2.status_code == 200:
+                data2 = res2.json()
+                # If access_token has email, retrieve userinfo for full profile
+                userinfo_res = await client.get("https://www.googleapis.com/oauth2/v3/userinfo", headers={"Authorization": f"Bearer {token}"})
+                userinfo = userinfo_res.json() if userinfo_res.status_code == 200 else {}
+                return {
+                    "google_id": userinfo.get("sub") or data2.get("sub") or data2.get("user_id"),
+                    "email": userinfo.get("email") or data2.get("email"),
+                    "name": userinfo.get("name", ""),
+                    "picture": userinfo.get("picture", ""),
+                    "sub": userinfo.get("sub") or data2.get("sub"),
                 }
     except Exception:
         pass

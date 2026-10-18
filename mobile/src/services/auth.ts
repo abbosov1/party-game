@@ -74,7 +74,7 @@ export const authService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Kirishda xatolik yuz berdi (HTTP ${res.status})`);
+      throw new Error(err.detail || `Authentication failed (HTTP ${res.status})`);
     }
 
     const data = await res.json();
@@ -92,7 +92,7 @@ export const authService = {
     return {
       user,
       action: data.action || 'login',
-      message: data.message || 'Muvaffaqiyatli kirdingiz!',
+      message: data.message || 'Success',
     };
   },
 

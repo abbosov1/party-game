@@ -646,7 +646,7 @@ def authenticate_or_register_user(
         return False, err, None, ""
 
     if not password or len(password) < 4:
-        return False, "Parol kamida 4 ta belgidan iborat bo'lishi kerak.", None, ""
+        return False, "Password must be at least 4 characters long.", None, ""
 
     clean_user = username.strip()
     raw_user = get_raw_user_by_username(clean_user)
@@ -663,12 +663,12 @@ def authenticate_or_register_user(
             cursor.execute("UPDATE users SET password_hash = ?, salt = ?, updated_at = ? WHERE id = ?", (new_hash, new_salt, time.time(), raw_user["id"]))
             conn.commit()
             conn.close()
-            return True, "Muvaffaqiyatli kirdingiz!", get_user_by_id(raw_user["id"]), "login"
+            return True, "Successfully logged in!", get_user_by_id(raw_user["id"]), "login"
 
         if not verify_password(password, pwd_hash, salt):
-            return False, "Kiritilgan parol noto'g'ri. Iltimos qaytadan tekshiring.", None, "login"
+            return False, "Incorrect password. Please try again.", None, "login"
 
-        return True, "Muvaffaqiyatli kirdingiz!", get_user_by_id(raw_user["id"]), "login"
+        return True, "Successfully logged in!", get_user_by_id(raw_user["id"]), "login"
 
     # User does not exist -> Auto-register!
     user_id = str(uuid.uuid4())
@@ -686,7 +686,7 @@ def authenticate_or_register_user(
     conn.close()
 
     new_user = get_user_by_id(user_id)
-    return True, "Yangi hisob yaratildi va tizimga kirildi!", new_user, "register"
+    return True, "New account created and signed in successfully!", new_user, "register"
 
 def get_or_create_google_user(
     google_id: str,

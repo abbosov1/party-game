@@ -9,8 +9,9 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { FontAwesome5, Ionicons, Feather } from '@expo/vector-icons';
+import { FontAwesome5, Ionicons, Feather, AntDesign } from '@expo/vector-icons';
 import { authService } from '../services/auth';
+import { googleAuthService } from '../services/googleAuth';
 import { UserProfile } from '../types';
 import { buildHttpUrl } from '../constants';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -49,28 +50,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       });
       if (res.ok) {
         Alert.alert(
-          language === 'ru' ? '✅ Связь есть!' : '✅ Bog\'lanish muvaffaqiyatli!',
-          language === 'ru'
-            ? `Успешное подключение к серверу: ${getBaseUrl()}`
-            : `Serverga muvaffaqiyatli ulandi: ${getBaseUrl()}`
+          t('login_test_conn_success'),
+          `${t('login_test_conn_success_msg')} ${getBaseUrl()}`
         );
       } else {
         Alert.alert(
-          language === 'ru' ? '⚠️ Ошибка сервера' : '⚠️ Server xatosi',
-          language === 'ru'
-            ? `Сервер вернул статус HTTP ${res.status}`
-            : `Server HTTP ${res.status} status qaytardi`
+          t('login_test_conn_err'),
+          t('login_test_conn_err_status').replace('{status}', String(res.status))
         );
       }
     } catch (err: any) {
       Alert.alert(
-        language === 'ru' ? '❌ Ошибка связи' : '❌ Ulanish xatosi',
-        language === 'ru'
-          ? `Не удалось связаться с ${getBaseUrl()}.\n${err.message}`
-          : `Serverga ulanib bo'lmadi: ${getBaseUrl()}.\n${err.message}`
+        t('login_test_conn_fail'),
+        `${t('login_test_conn_fail_msg')}: ${getBaseUrl()}.\n${err.message || ''}`
       );
     } finally {
       setTestingConnection(false);
+    }
+  };
+
+  const handleStartGoogleAuth = async () => {
+    setIsLoading(true);
+    try {
+      const authResult = await googleAuthService.signInWithGoogle();
+      if (!authResult) {
+        setIsLoading(false);
+        return; // User cancelled
+      }
+
+      const loggedInUser = await authService.loginWithGoogle(serverHost, serverPort, {
+        token: authResult.token,
+        id_token: authResult.idToken,
+        email: authResult.email,
+        google_id: authResult.googleId,
+        suggested_username: authResult.name || authResult.email?.split('@')[0],
+      });
+
+      onLoginSuccess(loggedInUser);
+    } catch (err: any) {
+      console.warn('Google auth error:', err);
+      Alert.alert(t('login_err_failed'), err.message || t('login_err_generic'));
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -78,30 +99,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const cleanUsername = username.trim();
     if (!cleanUsername) {
       Alert.alert(
-        language === 'ru' ? 'Введите имя пользователя' : 'Username kiriting',
-        language === 'ru'
-          ? 'Пожалуйста, укажите уникальный логин (3-24 символа).'
-          : 'Iltimos, noyob username kiriting (3-24 belgi).'
+        t('login_err_username_empty'),
+        t('login_err_username_empty_msg')
       );
       return;
     }
 
     if (cleanUsername.length < 3 || cleanUsername.length > 24) {
       Alert.alert(
-        language === 'ru' ? 'Неверная длина логина' : 'Username uzunligi xato',
-        language === 'ru'
-          ? 'Логин должен быть от 3 до 24 символов.'
-          : 'Username 3 tadan 24 tagacha belgidan iborat bo\'lishi kerak.'
+        t('login_err_username_length'),
+        t('login_err_username_length_msg')
       );
       return;
     }
 
     if (!password || password.length < 4) {
       Alert.alert(
-        language === 'ru' ? 'Короткий пароль' : 'Parol juda qisqa',
-        language === 'ru'
-          ? 'Пароль должен состоять минимум из 4 символов.'
-          : 'Parol kamida 4 ta belgidan iborat bo\'lishi kerak.'
+        t('login_err_password_short'),
+        t('login_err_password_short_msg')
       );
       return;
     }
@@ -117,8 +132,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       onLoginSuccess(result.user);
     } catch (err: any) {
       Alert.alert(
-        language === 'ru' ? 'Ошибка входа' : 'Kirish xatosi',
-        err.message || (language === 'ru' ? 'Не удалось войти в аккаунт' : 'Tizimga kirishda xatolik yuz berdi')
+        t('login_err_failed'),
+        err.message || t('login_err_generic')
       );
     } finally {
       setIsLoading(false);
@@ -158,19 +173,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {showSettings && (
         <View style={styles.settingsBox}>
           <Text style={styles.settingsLabel}>
-            {language === 'ru' ? 'Хост сервера (IP / Ngrok):' : 'Server Host (IP / Ngrok):'}
+            {t('login_server_host_label')}
           </Text>
           <TextInput
             style={styles.settingsInput}
             value={serverHost}
             onChangeText={setServerHost}
-            placeholder="192.168.0.x yoki ngrok.io"
+            placeholder="promoderation-renato-doctorally.ngrok-free.dev"
             placeholderTextColor="#64748b"
             autoCapitalize="none"
           />
 
           <Text style={[styles.settingsLabel, { marginTop: 12 }]}>
-            {language === 'ru' ? 'Порт сервера:' : 'Server Port:'}
+            {t('login_server_port_label')}
           </Text>
           <TextInput
             style={styles.settingsInput}
@@ -188,9 +203,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             activeOpacity={0.8}
           >
             <Text style={styles.testBtnText}>
-              {testingConnection
-                ? (language === 'ru' ? 'Проверка...' : 'Tekshirilmoqda...')
-                : (language === 'ru' ? '📡 Проверить связь с сервером' : '📡 Server aloqasini tekshirish')}
+              {testingConnection ? t('login_test_conn_testing') : t('login_test_conn_btn')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -201,37 +214,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <View style={styles.logoCircle}>
           <FontAwesome5 name="user-secret" size={38} color="#6366f1" />
         </View>
-        <Text style={styles.title}>PARTY GAME</Text>
-        <Text style={styles.subtitle}>
-          {language === 'ru'
-            ? 'Онлайн-игры для компании студентов и друзей'
-            : 'Talabalar va do\'stlar davrasi uchun onlayn partiya o\'yinlari'}
-        </Text>
+        <Text style={styles.title}>{t('app_title')}</Text>
+        <Text style={styles.subtitle}>{t('login_desc')}</Text>
       </View>
 
       {/* Main Login / Register Card */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>
-          {language === 'ru' ? 'Вход в аккаунт' : 'Tizimga kirish'}
-        </Text>
-        <Text style={styles.cardSubtitle}>
-          {language === 'ru'
-            ? 'Введите логин и пароль. Если аккаунта нет, он будет создан автоматически!'
-            : 'Login va parolingizni kiriting. Agar akkaunt bo\'lmasa, u avtomatik yaratiladi!'}
-        </Text>
+        <Text style={styles.cardTitle}>{t('login_signin_title')}</Text>
+        <Text style={styles.cardSubtitle}>{t('login_signin_subtitle')}</Text>
+
+        {/* 1. Official Google Sign-In Button */}
+        <TouchableOpacity
+          style={[styles.googleBtn, isLoading && styles.btnDisabled]}
+          onPress={handleStartGoogleAuth}
+          disabled={isLoading}
+          activeOpacity={0.85}
+        >
+          <View style={styles.googleIconBadge}>
+            <AntDesign name="google" size={20} color="#ea4335" />
+          </View>
+          <Text style={styles.googleBtnText}>{t('login_google_btn')}</Text>
+        </TouchableOpacity>
+
+        {/* Divider: --- ИЛИ / OR --- */}
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>{t('login_or_divider')}</Text>
+          <View style={styles.dividerLine} />
+        </View>
 
         {/* Input 1: Username */}
         <View style={styles.inputContainer}>
-          <Text style={styles.inputLabel}>
-            {language === 'ru' ? 'Имя пользователя (Логин):' : 'Foydalanuvchi nomi (Username):'}
-          </Text>
+          <Text style={styles.inputLabel}>{t('login_username_label')}</Text>
           <View style={styles.inputWrapper}>
             <Feather name="user" size={18} color="#94a3b8" style={styles.inputIcon} />
             <TextInput
               style={styles.textInput}
               value={username}
               onChangeText={setUsername}
-              placeholder="ozodbek_dev"
+              placeholder="alex_dev"
               placeholderTextColor="#64748b"
               autoCapitalize="none"
               autoCorrect={false}
@@ -242,9 +263,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         {/* Input 2: Password */}
         <View style={[styles.inputContainer, { marginTop: 14 }]}>
-          <Text style={styles.inputLabel}>
-            {language === 'ru' ? 'Пароль:' : 'Parol:'}
-          </Text>
+          <Text style={styles.inputLabel}>{t('login_password_label')}</Text>
           <View style={styles.inputWrapper}>
             <Feather name="lock" size={18} color="#94a3b8" style={styles.inputIcon} />
             <TextInput
@@ -278,9 +297,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <ActivityIndicator size="small" color="#ffffff" />
           ) : (
             <View style={styles.btnContent}>
-              <Text style={styles.submitBtnText}>
-                {language === 'ru' ? 'КИРИШ / РЕГИСТРАЦИЯ' : 'KIRISH / RO\'YXATDAN O\'TISH'}
-              </Text>
+              <Text style={styles.submitBtnText}>{t('login_submit_btn')}</Text>
               <Feather name="arrow-right" size={18} color="#ffffff" />
             </View>
           )}
@@ -289,11 +306,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Smart Hint Box */}
         <View style={styles.infoBox}>
           <Ionicons name="sparkles-outline" size={18} color="#38bdf8" />
-          <Text style={styles.infoBoxText}>
-            {language === 'ru'
-              ? '💡 Авто-вход: если пользователь уже есть — вход по паролю. Если нет — аккаунт сразу зарегистрируется!'
-              : '💡 Avto-kirish: Agar login mavjud bo\'lsa paroli tekshirilib kiradi. Agar yo\'q bo\'lsa avtomatik ro\'yxatdan o\'tadi!'}
-          </Text>
+          <Text style={styles.infoBoxText}>{t('login_autocreate_hint')}</Text>
         </View>
       </View>
     </ScrollView>
@@ -348,49 +361,45 @@ const styles = StyleSheet.create({
     color: '#cbd5e1',
     fontSize: 12,
     fontWeight: '800',
+    letterSpacing: 0.5,
   },
   settingsBox: {
     backgroundColor: '#0d1527',
     borderRadius: 18,
-    padding: 18,
+    padding: 16,
     marginBottom: 20,
     borderWidth: 1.5,
-    borderColor: '#3b82f6',
-    width: '100%',
-    shadowColor: '#3b82f6',
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   settingsLabel: {
-    color: '#e2e8f0',
-    fontSize: 13,
+    color: '#94a3b8',
+    fontSize: 12,
     fontWeight: '700',
     marginBottom: 6,
   },
   settingsInput: {
     backgroundColor: '#060b14',
     borderRadius: 12,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     color: '#ffffff',
     fontSize: 14,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   testBtn: {
-    backgroundColor: '#0284c7',
-    borderRadius: 14,
-    paddingVertical: 13,
+    marginTop: 14,
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    borderRadius: 12,
+    paddingVertical: 12,
     alignItems: 'center',
-    marginTop: 10,
-    shadowColor: '#0284c7',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
+    borderWidth: 1,
+    borderColor: '#38bdf8',
   },
   testBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.5,
+    color: '#38bdf8',
+    fontSize: 13,
+    fontWeight: '800',
   },
   brandContainer: {
     alignItems: 'center',
@@ -424,11 +433,11 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     color: '#94a3b8',
-    textAlign: 'center',
     marginTop: 6,
-    paddingHorizontal: 20,
+    textAlign: 'center',
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '500',
+    paddingHorizontal: 16,
   },
   card: {
     backgroundColor: '#0d1527',
@@ -440,8 +449,8 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 6,
+    shadowRadius: 16,
+    elevation: 8,
   },
   cardTitle: {
     fontSize: 22,
@@ -457,6 +466,53 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
     marginBottom: 20,
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    paddingVertical: 15,
+    width: '100%',
+    gap: 12,
+    shadowColor: '#ffffff',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  googleIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBtnText: {
+    color: '#0f172a',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 18,
+    width: '100%',
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  dividerText: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '900',
+    paddingHorizontal: 14,
+    letterSpacing: 1.5,
   },
   inputContainer: {
     width: '100%',
@@ -490,7 +546,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   submitBtn: {
-    marginTop: 22,
+    marginTop: 20,
     backgroundColor: '#6366f1',
     borderRadius: 16,
     paddingVertical: 16,

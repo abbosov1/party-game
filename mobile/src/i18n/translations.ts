@@ -250,6 +250,50 @@ export interface Translations {
   login_google_btn: string;
   login_privacy_hint: string;
   login_card_sub: string;
+  login_signin_title: string;
+  login_signin_subtitle: string;
+  login_username_label: string;
+  login_password_label: string;
+  login_submit_btn: string;
+  login_autocreate_hint: string;
+  login_or_divider: string;
+  login_server_settings_title: string;
+  login_server_host_label: string;
+  login_server_port_label: string;
+  login_test_conn_btn: string;
+  login_test_conn_testing: string;
+  login_test_conn_success: string;
+  login_test_conn_success_msg: string;
+  login_test_conn_err: string;
+  login_test_conn_err_status: string;
+  login_test_conn_fail: string;
+  login_test_conn_fail_msg: string;
+  login_err_username_empty: string;
+  login_err_username_empty_msg: string;
+  login_err_username_length: string;
+  login_err_username_length_msg: string;
+  login_err_password_short: string;
+  login_err_password_short_msg: string;
+  login_err_failed: string;
+  login_err_generic: string;
+
+  // Match History & Stats
+  history_title: string;
+  history_form: string;
+  history_streak_wins: string;
+  history_streak_losses: string;
+  history_filter_all: string;
+  history_filter_won: string;
+  history_filter_lost: string;
+  history_loading: string;
+  history_survived: string;
+  history_eliminated: string;
+  history_players_short: string;
+  history_empty_title: string;
+  history_empty_desc: string;
+  history_outcome_win: string;
+  history_outcome_lost: string;
+  history_today: string;
 }
 
 export const translations: Record<SupportedLanguage, Translations> = {
@@ -503,6 +547,50 @@ export const translations: Record<SupportedLanguage, Translations> = {
     login_google_btn: 'Войти через Google',
     login_privacy_hint: 'Быстрый и безопасный вход через аккаунт Google',
     login_card_sub: 'Войдите через Google, чтобы привязать свой игровой профиль, синхронизировать список друзей и получать приглашения в комнаты.',
+    login_signin_title: 'Вход в аккаунт',
+    login_signin_subtitle: 'Войдите через Google или введите логин и пароль. Если аккаунта нет, он будет создан автоматически!',
+    login_username_label: 'Имя пользователя (Логин):',
+    login_password_label: 'Пароль:',
+    login_submit_btn: 'Войти / Зарегистрироваться',
+    login_autocreate_hint: '💡 Авто-вход: если пользователь уже есть — вход по паролю. Если нет — аккаунт сразу зарегистрируется!',
+    login_or_divider: 'ИЛИ',
+    login_server_settings_title: 'Настройки сервера',
+    login_server_host_label: 'Хост сервера (IP / Ngrok):',
+    login_server_port_label: 'Порт сервера:',
+    login_test_conn_btn: '📡 Проверить связь с сервером',
+    login_test_conn_testing: 'Проверка...',
+    login_test_conn_success: '✅ Связь есть!',
+    login_test_conn_success_msg: 'Успешное подключение к серверу:',
+    login_test_conn_err: '⚠️ Ошибка сервера',
+    login_test_conn_err_status: 'Сервер вернул статус HTTP {status}',
+    login_test_conn_fail: '❌ Ошибка связи',
+    login_test_conn_fail_msg: 'Не удалось связаться с сервером',
+    login_err_username_empty: 'Введите имя пользователя',
+    login_err_username_empty_msg: 'Пожалуйста, укажите уникальный логин (3-24 символа).',
+    login_err_username_length: 'Неверная длина логина',
+    login_err_username_length_msg: 'Логин должен быть от 3 до 24 символов.',
+    login_err_password_short: 'Короткий пароль',
+    login_err_password_short_msg: 'Пароль должен состоять минимум из 4 символов.',
+    login_err_failed: 'Ошибка входа',
+    login_err_generic: 'Не удалось войти в аккаунт',
+
+    // Match History & Stats
+    history_title: 'История матчей',
+    history_form: 'Форма:',
+    history_streak_wins: 'побед подряд',
+    history_streak_losses: 'поражения подряд',
+    history_filter_all: 'Все',
+    history_filter_won: 'Победы',
+    history_filter_lost: 'Поражения',
+    history_loading: 'Загрузка истории игр...',
+    history_survived: 'Выжил',
+    history_eliminated: 'Выбыл',
+    history_players_short: 'игр.',
+    history_empty_title: 'Нет сыгранных матчей',
+    history_empty_desc: 'Сыграйте свой первый матч в Мафию, чтобы открыть историю достижений!',
+    history_outcome_win: '+25 ПОБЕДА',
+    history_outcome_lost: '-15 ПОРАЖЕНИЕ',
+    history_today: 'Сегодня',
   },
   en: {
     // Common
@@ -754,5 +842,49 @@ export const translations: Record<SupportedLanguage, Translations> = {
     login_google_btn: 'Sign in with Google',
     login_privacy_hint: 'Fast and secure login with your Google account',
     login_card_sub: 'Sign in with Google to link your player profile, sync friends, and receive room invites.',
+    login_signin_title: 'Sign In to Account',
+    login_signin_subtitle: 'Sign in with Google or enter username & password. If account does not exist, it will be created automatically!',
+    login_username_label: 'Username (Login):',
+    login_password_label: 'Password:',
+    login_submit_btn: 'Sign In / Register',
+    login_autocreate_hint: '💡 Auto sign-in: if username exists, password will be checked. If not, account will be created automatically!',
+    login_or_divider: 'OR',
+    login_server_settings_title: 'Server Settings',
+    login_server_host_label: 'Server Host (IP / Ngrok):',
+    login_server_port_label: 'Server Port:',
+    login_test_conn_btn: '📡 Test Server Connection',
+    login_test_conn_testing: 'Checking...',
+    login_test_conn_success: '✅ Connected!',
+    login_test_conn_success_msg: 'Successfully connected to server:',
+    login_test_conn_err: '⚠️ Server Error',
+    login_test_conn_err_status: 'Server returned HTTP {status}',
+    login_test_conn_fail: '❌ Connection Failed',
+    login_test_conn_fail_msg: 'Failed to connect to server',
+    login_err_username_empty: 'Enter Username',
+    login_err_username_empty_msg: 'Please provide a unique username (3-24 characters).',
+    login_err_username_length: 'Invalid Username Length',
+    login_err_username_length_msg: 'Username must be between 3 and 24 characters.',
+    login_err_password_short: 'Password Too Short',
+    login_err_password_short_msg: 'Password must be at least 4 characters long.',
+    login_err_failed: 'Sign In Error',
+    login_err_generic: 'Failed to sign in to account',
+
+    // Match History & Stats
+    history_title: 'Match History',
+    history_form: 'Form:',
+    history_streak_wins: 'wins in a row',
+    history_streak_losses: 'losses in a row',
+    history_filter_all: 'All',
+    history_filter_won: 'Victories',
+    history_filter_lost: 'Defeats',
+    history_loading: 'Loading match history...',
+    history_survived: 'Survived',
+    history_eliminated: 'Eliminated',
+    history_players_short: 'players',
+    history_empty_title: 'No Matches Played Yet',
+    history_empty_desc: 'Play your first match in Mafia to unlock your match history and achievements!',
+    history_outcome_win: '+25 VICTORY',
+    history_outcome_lost: '-15 DEFEAT',
+    history_today: 'Today',
   },
 };
