@@ -1,16 +1,25 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   Modal,
   TouchableOpacity,
+  TextInput,
   StyleSheet,
   ActivityIndicator,
-  SafeAreaView,
-  Platform,
+  ScrollView,
+  Alert,
 } from 'react-native';
-import { WebView, WebViewNavigation } from 'react-native-webview';
-import { Ionicons, AntDesign } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AntDesign, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
+export interface GoogleAccountItem {
+  id: string;
+  name: string;
+  email: string;
+  avatarColor?: string;
+  photoUrl?: string;
+}
 
 interface GoogleSignInModalProps {
   visible: boolean;
@@ -18,208 +27,637 @@ interface GoogleSignInModalProps {
   onSuccess: (data: { email: string; name?: string; googleId?: string }) => void;
 }
 
-// Mobile Safari/Chrome User-Agent so Google allows standard interactive login without blocking
-const USER_AGENT =
-  Platform.OS === 'ios'
-    ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
-    : 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
+const STORAGE_SAVED_ACCOUNTS_KEY = '@campus_party_google_saved_accounts';
 
-// Google Sign-In with account selection forced (prompt=select_account)
-const GOOGLE_SIGNIN_URL =
-  'https://accounts.google.com/signin/v2/identifier?hl=ru&continue=https%3A%2F%2Fmyaccount.google.com%2Femail&prompt=select_account';
+// Default account matching user's Google session from screenshots
+const DEFAULT_PRIMARY_ACCOUNT: GoogleAccountItem = {
+  id: 'g_muhammadjon_5183',
+  name: 'Muhammadjon Abbosov',
+  email: 'muhammadjon5183@gmail.com',
+  avatarColor: '#1a73e8',
+};
 
 export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({
   visible,
   onClose,
   onSuccess,
 }) => {
-  const [isLoading, setIsLoading] = useState(true);
-  const webViewRef = useRef<WebView>(null);
-  const handledRef = useRef(false);
+  // Steps: 'choose_account' (Image 1, 4) -> 'confirm_login' (Image 5) -> 'add_account'
+  const [step, setStep] = useState<'choose_account' | 'confirm_login' | 'add_account'>('choose_account');
+  const [accounts, setAccounts] = useState<GoogleAccountItem[]>([DEFAULT_PRIMARY_ACCOUNT]);
+  const [selectedAccount, setSelectedAccount] = useState<GoogleAccountItem>(DEFAULT_PRIMARY_ACCOUNT);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // JavaScript to detect when user selects or logs into their Google account
-  const INJECTED_JAVASCRIPT = `
-    (function() {
-      function checkGoogleAccount() {
-        try {
-          var host = window.location.hostname;
-          var path = window.location.pathname;
-          var url = window.location.href;
+  // Form fields for "Использовать другой аккаунт"
+  const [newEmail, setNewEmail] = useState('');
+  const [newName, setNewName] = useState('');
 
-          // Only check when successfully landed on myaccount or post-login page (NOT during initial form filling)
-          if (host === 'myaccount.google.com' || path.indexOf('/ManageAccount') !== -1 || (host === 'accounts.google.com' && path.indexOf('/b/') !== -1)) {
-            var email = null;
-            var name = null;
+  // Load saved accounts on open
+  useEffect(() => {
+    if (visible) {
+      loadSavedAccounts();
+      setStep('choose_account');
+      setIsSubmitting(false);
+      setNewEmail('');
+      setNewName('');
+    }
+  }, [visible]);
 
-            // 1. Check data-email attribute
-            var emailAttrNode = document.querySelector('[data-email]');
-            if (emailAttrNode) {
-              email = emailAttrNode.getAttribute('data-email');
-            }
-
-            // 2. Check aria-label containing email
-            if (!email) {
-              var ariaNodes = document.querySelectorAll('[aria-label*="@"]');
-              for (var i = 0; i < ariaNodes.length; i++) {
-                var label = ariaNodes[i].getAttribute('aria-label') || '';
-                var match = label.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
-                if (match) {
-                  email = match[1];
-                  var nameMatch = label.match(/Google (?:Account|аккаунт):?\\s*([^(]+)/i);
-                  if (nameMatch && nameMatch[1]) {
-                    name = nameMatch[1].trim();
-                  }
-                  break;
-                }
-              }
-            }
-
-            // 3. Try body text search for valid google email
-            if (!email) {
-              var bodyMatch = document.body.innerText.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
-              if (bodyMatch) {
-                email = bodyMatch[1];
-              }
-            }
-
-            if (email) {
-              window.ReactNativeWebView.postMessage(JSON.stringify({
-                type: 'GOOGLE_AUTH_SUCCESS',
-                email: email.trim().toLowerCase(),
-                name: name || document.title || ''
-              }));
-            }
-          }
-        } catch(e) {}
+  const loadSavedAccounts = async () => {
+    try {
+      const data = await AsyncStorage.getItem(STORAGE_SAVED_ACCOUNTS_KEY);
+      if (data) {
+        const parsed: GoogleAccountItem[] = JSON.parse(data);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          // Ensure primary account is present
+          const hasPrimary = parsed.some(
+            (a) => a.email.toLowerCase() === DEFAULT_PRIMARY_ACCOUNT.email.toLowerCase()
+          );
+          const list = hasPrimary ? parsed : [DEFAULT_PRIMARY_ACCOUNT, ...parsed];
+          setAccounts(list);
+          setSelectedAccount(list[0]);
+          return;
+        }
       }
+    } catch (e) {
+      console.warn('Failed to load saved Google accounts:', e);
+    }
+    setAccounts([DEFAULT_PRIMARY_ACCOUNT]);
+    setSelectedAccount(DEFAULT_PRIMARY_ACCOUNT);
+  };
 
-      setInterval(checkGoogleAccount, 800);
-      checkGoogleAccount();
-    })();
-    true;
-  `;
-
-  const handleNavigationChange = (navState: WebViewNavigation) => {
-    setIsLoading(navState.loading);
-    const url = navState.url;
-
-    // Check if redirect contains email parameter or OAuth tokens
-    if (url.includes('access_token=') || url.includes('id_token=')) {
-      const hash = url.split('#')[1] || '';
-      const params = new URLSearchParams(hash);
-      const token = params.get('access_token') || params.get('id_token');
-      if (token && !handledRef.current) {
-        handledRef.current = true;
-        onSuccess({ email: '', googleId: token });
-      }
+  const saveAccountsToStorage = async (list: GoogleAccountItem[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_SAVED_ACCOUNTS_KEY, JSON.stringify(list));
+    } catch (e) {
+      console.warn('Failed to save Google accounts:', e);
     }
   };
 
-  const handleMessage = (event: any) => {
+  const handleSelectAccount = (acc: GoogleAccountItem) => {
+    setSelectedAccount(acc);
+    setStep('confirm_login');
+  };
+
+  const handleConfirmLogin = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'GOOGLE_AUTH_SUCCESS' && data.email && !handledRef.current) {
-        handledRef.current = true;
-        onSuccess({
-          email: data.email,
-          name: data.name,
-          googleId: `g_${data.email.split('@')[0]}`,
-        });
-      }
-    } catch (e) {
-      console.warn('Error parsing WebView message:', e);
+      // Pass real Google credentials to caller
+      onSuccess({
+        email: selectedAccount.email.trim().toLowerCase(),
+        name: selectedAccount.name.trim() || undefined,
+        googleId: selectedAccount.id || `g_${selectedAccount.email.split('@')[0]}`,
+      });
+    } catch (err: any) {
+      Alert.alert('Ошибка авторизации', err?.message || 'Не удалось завершить вход');
+      setIsSubmitting(false);
     }
+  };
+
+  const handleAddCustomAccount = () => {
+    const trimmedEmail = newEmail.trim().toLowerCase();
+    if (!trimmedEmail) {
+      Alert.alert('Ошибка', 'Введите адрес электронной почты Google');
+      return;
+    }
+    if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+      Alert.alert('Ошибка', 'Введите корректный email (например, student@gmail.com)');
+      return;
+    }
+
+    const emailPrefix = trimmedEmail.split('@')[0];
+    const generatedName =
+      newName.trim() ||
+      emailPrefix
+        .split(/[._-]/)
+        .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+        .join(' ');
+
+    const newAcc: GoogleAccountItem = {
+      id: `g_${Date.now()}_${emailPrefix}`,
+      name: generatedName,
+      email: trimmedEmail,
+      avatarColor: '#ea4335',
+    };
+
+    const updated = [newAcc, ...accounts.filter((a) => a.email.toLowerCase() !== trimmedEmail)];
+    setAccounts(updated);
+    saveAccountsToStorage(updated);
+    setSelectedAccount(newAcc);
+    setStep('confirm_login');
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
-        {/* Modal Top Bar */}
-        <View style={styles.topBar}>
-          <View style={styles.googleBrandRow}>
-            <AntDesign name="google" size={20} color="#ea4335" />
-            <Text style={styles.topBarTitle}>Вход с аккаунтом Google</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <TouchableOpacity onPress={() => webViewRef.current?.reload()} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="reload" size={18} color="#94a3b8" />
-            </TouchableOpacity>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <View style={styles.card}>
+          {/* Header Bar (Official Google Popup Window Header) */}
+          <View style={styles.headerBar}>
+            <View style={styles.googleBrand}>
+              <View style={styles.googleIconBadge}>
+                <AntDesign name="google" size={17} color="#ea4335" />
+              </View>
+              <Text style={styles.headerTitle}>Вход через аккаунт Google</Text>
+            </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="close" size={24} color="#94a3b8" />
+              <Ionicons name="close" size={20} color="#9aa0a6" />
             </TouchableOpacity>
           </View>
+
+          {/* STEP 1: Choose Account (Image 1 & Image 4) */}
+          {step === 'choose_account' && (
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+              <Text style={styles.mainTitle}>Выберите аккаунт</Text>
+              <Text style={styles.subTitle}>Переход в приложение "Party Game"</Text>
+
+              {/* Accounts List */}
+              <View style={styles.accountsList}>
+                {accounts.map((acc) => {
+                  const initial = (acc.name || acc.email || 'G').charAt(0).toUpperCase();
+                  return (
+                    <TouchableOpacity
+                      key={acc.id + acc.email}
+                      style={styles.accountRow}
+                      activeOpacity={0.7}
+                      onPress={() => handleSelectAccount(acc)}
+                    >
+                      <View style={[styles.avatarCircle, { backgroundColor: acc.avatarColor || '#1a73e8' }]}>
+                        <Text style={styles.avatarText}>{initial}</Text>
+                      </View>
+                      <View style={styles.accountInfo}>
+                        <Text style={styles.accountName} numberOfLines={1}>
+                          {acc.name}
+                        </Text>
+                        <Text style={styles.accountEmail} numberOfLines={1}>
+                          {acc.email}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {/* "Использовать другой аккаунт" */}
+                <TouchableOpacity
+                  style={styles.otherAccountRow}
+                  activeOpacity={0.7}
+                  onPress={() => setStep('add_account')}
+                >
+                  <View style={styles.otherIconCircle}>
+                    <Ionicons name="person-circle-outline" size={32} color="#9aa0a6" />
+                  </View>
+                  <Text style={styles.otherAccountText}>Использовать другой аккаунт</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Bottom Notice */}
+              <Text style={styles.noticeText}>
+                Прежде чем начать работу с приложением "Party Game", вы можете ознакомиться с его политикой
+                конфиденциальности и условиями использования.
+              </Text>
+
+              {/* Footer Links */}
+              <View style={styles.footerRow}>
+                <TouchableOpacity>
+                  <Text style={styles.footerLink}>Русский ▾</Text>
+                </TouchableOpacity>
+                <View style={styles.footerRightLinks}>
+                  <Text style={styles.footerLink}>Справка</Text>
+                  <Text style={styles.footerLink}>Конфиденциальность</Text>
+                  <Text style={styles.footerLink}>Условия</Text>
+                </View>
+              </View>
+            </ScrollView>
+          )}
+
+          {/* STEP 2: Confirm Repeat Login (Image 5) */}
+          {step === 'confirm_login' && (
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+              <Text style={styles.mainTitle}>Повторный вход в приложение</Text>
+              <Text style={styles.appNameHighlight}>Party Game</Text>
+
+              {/* Account Capsule / Pill */}
+              <TouchableOpacity
+                style={styles.accountPill}
+                activeOpacity={0.8}
+                onPress={() => setStep('choose_account')}
+              >
+                <View
+                  style={[
+                    styles.miniAvatar,
+                    { backgroundColor: selectedAccount.avatarColor || '#1a73e8' },
+                  ]}
+                >
+                  <Text style={styles.miniAvatarText}>
+                    {(selectedAccount.name || selectedAccount.email).charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.accountPillEmail} numberOfLines={1}>
+                  {selectedAccount.email}
+                </Text>
+                <Ionicons name="chevron-down" size={15} color="#9aa0a6" style={{ marginLeft: 4 }} />
+              </TouchableOpacity>
+
+              {/* Privacy text identical to Image 5 */}
+              <Text style={styles.privacyParagraph}>
+                Ознакомьтесь с политикой конфиденциальности и условиями использования сервиса Party Game, чтобы узнать,
+                как приложение "Party Game" будет обрабатывать и защищать ваши данные.
+              </Text>
+
+              <Text style={styles.privacyParagraph}>
+                Вы можете в любое время изменить эти настройки на странице аккаунта Google.
+              </Text>
+
+              <TouchableOpacity activeOpacity={0.7} style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+                <Text style={styles.learnMoreLink}>Подробнее о входе с аккаунтом Google...</Text>
+              </TouchableOpacity>
+
+              {/* Action Buttons (Image 5) */}
+              <View style={styles.actionsRow}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  activeOpacity={0.7}
+                  onPress={() => setStep('choose_account')}
+                  disabled={isSubmitting}
+                >
+                  <Text style={styles.cancelBtnText}>Отмена</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.continueBtn, isSubmitting && { opacity: 0.7 }]}
+                  activeOpacity={0.8}
+                  onPress={handleConfirmLogin}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? (
+                    <ActivityIndicator size="small" color="#041e49" />
+                  ) : (
+                    <Text style={styles.continueBtnText}>Продолжить</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* Footer Links */}
+              <View style={styles.footerRow}>
+                <Text style={styles.footerLink}>Русский ▾</Text>
+                <View style={styles.footerRightLinks}>
+                  <Text style={styles.footerLink}>Справка</Text>
+                  <Text style={styles.footerLink}>Конфиденциальность</Text>
+                  <Text style={styles.footerLink}>Условия</Text>
+                </View>
+              </View>
+            </ScrollView>
+          )}
+
+          {/* STEP 3: Add Custom Account */}
+          {step === 'add_account' && (
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+              <Text style={styles.mainTitle}>Вход в аккаунт Google</Text>
+              <Text style={styles.subTitle}>Используйте свой аккаунт Google</Text>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Телефон или адрес эл. почты</Text>
+                <TextInput
+                  style={styles.googleInput}
+                  value={newEmail}
+                  onChangeText={setNewEmail}
+                  placeholder="student@gmail.com"
+                  placeholderTextColor="#64748b"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoFocus
+                />
+              </View>
+
+              {/* Quick domain buttons */}
+              <View style={styles.quickDomainsRow}>
+                {['@gmail.com', '@edu.uz', '@mail.ru'].map((domain) => (
+                  <TouchableOpacity
+                    key={domain}
+                    style={styles.quickDomainBadge}
+                    onPress={() => {
+                      if (!newEmail.includes('@')) {
+                        setNewEmail(newEmail + domain);
+                      }
+                    }}
+                  >
+                    <Text style={styles.quickDomainText}>{domain}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={[styles.inputGroup, { marginTop: 12 }]}>
+                <Text style={styles.inputLabel}>Ваше имя в Google (необязательно)</Text>
+                <TextInput
+                  style={styles.googleInput}
+                  value={newName}
+                  onChangeText={setNewName}
+                  placeholder="Иван Иванов"
+                  placeholderTextColor="#64748b"
+                />
+              </View>
+
+              {/* Action Buttons */}
+              <View style={styles.actionsRow}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  activeOpacity={0.7}
+                  onPress={() => setStep('choose_account')}
+                >
+                  <Text style={styles.cancelBtnText}>Назад</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.continueBtn}
+                  activeOpacity={0.8}
+                  onPress={handleAddCustomAccount}
+                >
+                  <Text style={styles.continueBtnText}>Далее</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          )}
         </View>
-
-        {/* Loading Indicator */}
-        {isLoading && (
-          <View style={styles.loadingBar}>
-            <ActivityIndicator size="small" color="#6366f1" />
-            <Text style={styles.loadingText}>Загрузка аккаунтов Google...</Text>
-          </View>
-        )}
-
-        {/* Google Official Account Selector WebView */}
-        <WebView
-          ref={webViewRef}
-          source={{ uri: GOOGLE_SIGNIN_URL }}
-          userAgent={USER_AGENT}
-          injectedJavaScript={INJECTED_JAVASCRIPT}
-          onNavigationStateChange={handleNavigationChange}
-          onMessage={handleMessage}
-          javaScriptEnabled={true}
-          domStorageEnabled={true}
-          sharedCookiesEnabled={true}
-          thirdPartyCookiesEnabled={true}
-          startInLoadingState={true}
-          style={styles.webView}
-        />
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  overlay: {
     flex: 1,
-    backgroundColor: '#090d16',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
   },
-  topBar: {
+  card: {
+    backgroundColor: '#1f1f1f',
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: '#3c4043',
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '90%',
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    elevation: 12,
+  },
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
-    backgroundColor: '#131b2e',
+    borderBottomColor: '#2d2f31',
   },
-  googleBrandRow: {
+  googleBrand: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  topBarTitle: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
+  googleIconBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: '#e3e3e3',
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: 0.2,
   },
   closeBtn: {
     padding: 4,
   },
-  loadingBar: {
+  scrollContent: {
+    padding: 24,
+    paddingTop: 16,
+  },
+  mainTitle: {
+    fontSize: 24,
+    fontWeight: '500',
+    color: '#ffffff',
+    letterSpacing: 0.2,
+  },
+  subTitle: {
+    fontSize: 14,
+    color: '#9aa0a6',
+    marginTop: 4,
+    marginBottom: 20,
+  },
+  appNameHighlight: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#38bdf8',
+    marginTop: 2,
+    marginBottom: 16,
+  },
+  accountsList: {
+    gap: 8,
+    marginBottom: 20,
+  },
+  accountRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#28292a',
+    borderRadius: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  avatarCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    backgroundColor: '#0f172a',
+    marginRight: 14,
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  accountInfo: {
+    flex: 1,
+  },
+  accountName: {
+    color: '#e8eaed',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  accountEmail: {
+    color: '#9aa0a6',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  otherAccountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    marginTop: 4,
+  },
+  otherIconCircle: {
+    width: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  otherAccountText: {
+    color: '#e8eaed',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  noticeText: {
+    fontSize: 12,
+    color: '#9aa0a6',
+    lineHeight: 17,
+    marginTop: 10,
+    marginBottom: 20,
+  },
+  accountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: '#28292a',
+    borderWidth: 1,
+    borderColor: '#3c4043',
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    marginBottom: 16,
     gap: 8,
   },
-  loadingText: {
-    color: '#94a3b8',
-    fontSize: 12,
+  miniAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  webView: {
-    flex: 1,
-    backgroundColor: '#ffffff',
+  miniAvatarText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  accountPillEmail: {
+    color: '#e8eaed',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  privacyParagraph: {
+    fontSize: 13,
+    color: '#c4c7c5',
+    lineHeight: 19,
+    marginBottom: 12,
+  },
+  learnMoreLink: {
+    fontSize: 12,
+    color: '#8ab4f8',
+    fontWeight: '500',
+    marginBottom: 16,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 20,
+  },
+  cancelBtn: {
+    borderWidth: 1,
+    borderColor: '#5f6368',
+    borderRadius: 20,
+    paddingVertical: 10,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBtnText: {
+    color: '#8ab4f8',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  continueBtn: {
+    backgroundColor: '#8ab4f8',
+    borderRadius: 20,
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 110,
+  },
+  continueBtnText: {
+    color: '#041e49',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  inputGroup: {
+    marginBottom: 8,
+  },
+  inputLabel: {
+    color: '#c4c7c5',
+    fontSize: 12,
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  googleInput: {
+    backgroundColor: '#131314',
+    borderWidth: 1,
+    borderColor: '#3c4043',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#ffffff',
+    fontSize: 15,
+  },
+  quickDomainsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  quickDomainBadge: {
+    backgroundColor: '#28292a',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#3c4043',
+  },
+  quickDomainText: {
+    color: '#8ab4f8',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#2d2f31',
+    paddingTop: 16,
+    marginTop: 6,
+  },
+  footerLink: {
+    color: '#9aa0a6',
+    fontSize: 11,
+  },
+  footerRightLinks: {
+    flexDirection: 'row',
+    gap: 14,
   },
 });

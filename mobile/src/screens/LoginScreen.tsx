@@ -61,12 +61,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     googleId?: string;
   }) => {
     setShowGoogleModal(false);
-    setIsLoading(true);
+    const cleanName = data.name
+      ? data.name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '')
+      : '';
+    const emailPrefix = data.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
+    const suggestedUsername =
+      cleanName.length >= 3 ? cleanName.slice(0, 20) : emailPrefix.slice(0, 20) || 'student';
+
     try {
       const user = await authService.loginWithGoogle(serverHost, serverPort, {
         google_id: data.googleId,
         email: data.email,
-        suggested_username: data.name ? data.name.replace(/[^a-zA-Z0-9_]/g, '') : undefined,
+        suggested_username: suggestedUsername,
         avatar_color: '#6366f1',
       });
       onLoginSuccess(user);
@@ -138,9 +144,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           style={[styles.googleBtn, isLoading && styles.btnDisabled]}
           onPress={() => setShowGoogleModal(true)}
           disabled={isLoading}
+          activeOpacity={0.8}
         >
-          <AntDesign name="google" size={22} color="#ea4335" />
-          <Text style={styles.googleBtnText}>Войти через Google</Text>
+          <View style={styles.googleIconBadge}>
+            <AntDesign name="google" size={20} color="#ea4335" />
+          </View>
+          <View style={{ alignItems: 'flex-start' }}>
+            <Text style={styles.googleBtnText}>Войти через Google</Text>
+            <Text style={styles.googleBtnSubText}>Google orqali kirish</Text>
+          </View>
         </TouchableOpacity>
 
         <View style={styles.infoBox}>
@@ -172,7 +184,7 @@ const styles = StyleSheet.create({
   container: {
     padding: 24,
     paddingTop: 54,
-    backgroundColor: '#090d16',
+    backgroundColor: '#060b14',
     flexGrow: 1,
     justifyContent: 'center',
   },
@@ -184,57 +196,68 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   tag: {
-    backgroundColor: '#1e293b',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
+    backgroundColor: '#0d1527',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
   },
   tagText: {
     color: '#38bdf8',
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   settingsBtn: {
-    padding: 6,
+    padding: 8,
+    backgroundColor: '#0d1527',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   settingsBox: {
-    backgroundColor: '#1e293b',
-    borderRadius: 12,
-    padding: 16,
+    backgroundColor: '#0d1527',
+    borderRadius: 18,
+    padding: 18,
     marginBottom: 20,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#3b82f6',
     width: '100%',
+    shadowColor: '#3b82f6',
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
   },
   settingsLabel: {
     color: '#e2e8f0',
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     marginBottom: 6,
   },
   settingsInput: {
-    backgroundColor: '#0f172a',
-    borderRadius: 8,
-    padding: 10,
+    backgroundColor: '#060b14',
+    borderRadius: 12,
+    padding: 12,
     color: '#ffffff',
     fontSize: 14,
-    borderWidth: 1,
-    borderColor: '#475569',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   testBtn: {
-    backgroundColor: '#3b82f6',
-    borderRadius: 8,
-    paddingVertical: 10,
+    backgroundColor: '#0284c7',
+    borderRadius: 14,
+    paddingVertical: 13,
     alignItems: 'center',
     marginTop: 10,
+    shadowColor: '#0284c7',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   testBtnText: {
     color: '#ffffff',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   settingsHint: {
     color: '#94a3b8',
@@ -246,21 +269,29 @@ const styles = StyleSheet.create({
     marginVertical: 24,
   },
   logoCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(99, 102, 241, 0.15)',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#6366f1',
+    borderColor: '#ef4444',
     marginBottom: 16,
+    shadowColor: '#ef4444',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 8,
   },
   title: {
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: '900',
     color: '#ffffff',
-    letterSpacing: 2,
+    letterSpacing: 3,
+    textShadowColor: 'rgba(239, 68, 68, 0.4)',
+    textShadowOffset: { width: 0, height: 4 },
+    textShadowRadius: 12,
   },
   subtitle: {
     fontSize: 13,
@@ -269,21 +300,28 @@ const styles = StyleSheet.create({
     marginTop: 6,
     paddingHorizontal: 20,
     lineHeight: 18,
+    fontWeight: '600',
   },
   card: {
-    backgroundColor: '#131b2e',
-    borderRadius: 22,
+    backgroundColor: '#0d1527',
+    borderRadius: 24,
     padding: 24,
-    borderWidth: 1,
-    borderColor: '#1e293b',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     width: '100%',
     alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    elevation: 6,
   },
   cardTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '900',
     color: '#ffffff',
     marginBottom: 8,
+    letterSpacing: 0.5,
   },
   cardSubtitle: {
     fontSize: 13,
@@ -297,32 +335,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#ffffff',
-    borderRadius: 14,
+    borderRadius: 18,
     paddingVertical: 16,
     width: '100%',
     gap: 12,
     shadowColor: '#ffffff',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  googleIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   googleBtnText: {
-    color: '#1f2937',
+    color: '#0f172a',
     fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  googleBtnSubText: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 1,
   },
   infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(56, 189, 248, 0.08)',
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 14,
+    padding: 14,
     marginTop: 20,
     gap: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.2)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   infoBoxText: {
     color: '#94a3b8',
