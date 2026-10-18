@@ -206,6 +206,7 @@ class CampusMafiaGame(BaseGame):
         self.silenced_players: Set[str] = set() # cannot speak or vote on day
         
         # Early skip timing
+        self.game_started_at: float = time.time()
         self.night_started_at: float = 0.0
         self.night_min_duration: float = 14.0 # Randomized between 12-19s
         
@@ -1082,13 +1083,40 @@ class CampusMafiaGame(BaseGame):
         self.stats_recorded = True
         try:
             from app.db import record_match_result
+            room_code = getattr(self, "room_code", "MAFIA")
+            started_at = getattr(self, "game_started_at", None) or (time.time() - 120.0)
+            duration_sec = max(10, int(time.time() - started_at))
+            day_num = getattr(self, "day_number", 1)
+            total_count = len(self.players)
+
             for pid, player in self.players.items():
                 if player and getattr(player, "user_id", None):
                     outcome = self._get_player_personal_outcome(pid)
                     is_win = (outcome == "won")
                     role_val = self.roles.get(pid)
                     role_str = role_val.value if hasattr(role_val, "value") else str(role_val or "")
-                    record_match_result(player.user_id, is_win, role_str)
+                    survived = bool(self.alive.get(pid, False))
+
+                    details = {
+                        "day_reached": day_num,
+                        "survived": survived,
+                        "winner_team": self.winner,
+                        "total_players": total_count,
+                    }
+
+                    record_match_result(
+                        user_id=player.user_id,
+                        won=is_win,
+                        role=role_str,
+                        room_code=room_code,
+                        game_type="mafia",
+                        winner_team=self.winner,
+                        survived=survived,
+                        total_players=total_count,
+                        day_reached=day_num,
+                        duration_seconds=duration_sec,
+                        details=details
+                    )
         except Exception as e:
             print(f"Notice: match stats recording: {e}")
 

@@ -12,7 +12,7 @@ import {
 import { FontAwesome5, Ionicons, AntDesign, Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
-import { UserProfile } from '../types';
+import { UserProfile, GameHistoryItem } from '../types';
 import { Avatar } from '../components/Avatar';
 import { AVATAR_COLORS } from '../constants';
 import { authService } from '../services/auth';
@@ -46,6 +46,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Edit Mode state
   const [isEditing, setIsEditing] = useState(false);
 
+  // Match History state
+  const [historyList, setHistoryList] = useState<GameHistoryItem[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'won' | 'lost'>('all');
+  const [statsSummary, setStatsSummary] = useState<any>(null);
+
   // Form values
   const defaultCourse = user.course || formatCourse('1 курс', language);
   const [username, setUsername] = useState(user.username || '');
@@ -67,6 +73,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const [isSaving, setIsSaving] = useState(false);
   const [copiedUsername, setCopiedUsername] = useState(false);
+
+  const loadHistory = async () => {
+    setIsLoadingHistory(true);
+    try {
+      const res = await authService.getGameHistory(serverHost, serverPort, user.id, 30);
+      setHistoryList(res.history);
+      const statsRes = await authService.getGameStats(serverHost, serverPort, user.id);
+      setStatsSummary(statsRes);
+    } catch (e) {
+      console.warn('Error loading history:', e);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  };
+
+  useEffect(() => {
+    loadHistory();
+  }, [user.id, serverHost, serverPort]);
 
   // Keep in sync if parent user updates
   useEffect(() => {
@@ -118,6 +142,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const usernameStatus = validateUsernameLocally(username);
+
+  const formatMatchTime = (ts: number): string => {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    if (isToday) {
+      return `${language === 'ru' ? 'Сегодня' : 'Bugun'}, ${hours}:${minutes}`;
+    }
+    const monthsRu = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    const monthsUz = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
+    const m = language === 'ru' ? monthsRu[d.getMonth()] : monthsUz[d.getMonth()];
+    return `${d.getDate()} ${m}, ${hours}:${minutes}`;
+  };
+
+  const formatDuration = (sec: number): string => {
+    if (!sec || sec < 60) return `${sec || 0}s`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}m ${s}s`;
+  };
+
+  const filteredHistory = historyList.filter((item) => {
+    if (historyFilter === 'won') return item.won;
+    if (historyFilter === 'lost') return !item.won;
+    return true;
+  });
 
   const handleCopyUsername = async () => {
     const textToCopy = `@${username || user.username}`;
@@ -318,6 +371,143 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={styles.emptyMasteryTitle}>{t('no_matches')}</Text>
               <Text style={styles.emptyMasteryDesc}>
                 {t('play_first_games')}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Match History (История матчей) */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <FontAwesome5 name="history" size={16} color="#38bdf8" />
+              <Text style={styles.sectionTitle}>
+                {language === 'ru' ? 'История матчей' : 'O\'yinlar tarixi'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={loadHistory} disabled={isLoadingHistory} style={styles.refreshBtn}>
+              <Ionicons name="refresh" size={16} color={isLoadingHistory ? '#64748b' : '#38bdf8'} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Quick streak and form banner */}
+          {statsSummary?.recent_form && statsSummary.recent_form.length > 0 && (
+            <View style={styles.formRow}>
+              <Text style={styles.formLabel}>
+                {language === 'ru' ? 'Форма:' : 'Forma:'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {statsSummary.recent_form.map((f: string, i: number) => (
+                  <View
+                    key={i}
+                    style={[
+                      styles.formDot,
+                      { backgroundColor: f === 'W' ? '#059669' : '#dc2626' }
+                    ]}
+                  >
+                    <Text style={styles.formDotText}>{f}</Text>
+                  </View>
+                ))}
+              </View>
+              {statsSummary?.current_streak?.count > 1 && (
+                <View style={styles.streakBadge}>
+                  <Text style={styles.streakText}>
+                    🔥 {statsSummary.current_streak.count} {statsSummary.current_streak.type === 'win' ? (language === 'ru' ? 'побед подряд' : 'g\'alaba seriyasi') : (language === 'ru' ? 'поражения' : 'mag\'lubiyat')}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* Filter Tabs */}
+          <View style={styles.filterTabsRow}>
+            {(['all', 'won', 'lost'] as const).map(tabKey => (
+              <TouchableOpacity
+                key={tabKey}
+                style={[styles.filterTab, historyFilter === tabKey && styles.filterTabActive]}
+                onPress={() => setHistoryFilter(tabKey)}
+              >
+                <Text style={[styles.filterTabText, historyFilter === tabKey && styles.filterTabTextActive]}>
+                  {tabKey === 'all'
+                    ? (language === 'ru' ? 'Все' : 'Barchasi')
+                    : tabKey === 'won'
+                    ? (language === 'ru' ? 'Победы' : 'G\'alabalar')
+                    : (language === 'ru' ? 'Поражения' : 'Mag\'lubiyatlar')}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* History Items List */}
+          {isLoadingHistory ? (
+            <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color="#38bdf8" />
+              <Text style={styles.loadingHistoryText}>
+                {language === 'ru' ? 'Загрузка истории игр...' : 'O\'yinlar tarixi yuklanmoqda...'}
+              </Text>
+            </View>
+          ) : filteredHistory.length > 0 ? (
+            <View style={{ gap: 10 }}>
+              {filteredHistory.map((item) => {
+                const isWin = item.won;
+                return (
+                  <View key={item.id} style={[styles.matchCard, isWin ? styles.matchWonBorder : styles.matchLostBorder]}>
+                    {/* Top row: Role, Emoji, and Outcome badge */}
+                    <View style={styles.matchTopRow}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <Text style={styles.matchEmoji}>{item.emoji || '🎭'}</Text>
+                        <View>
+                          <Text style={styles.matchRoleName}>{item.role_name || item.role}</Text>
+                          <Text style={styles.matchMetaText}>
+                            {item.game_type === 'mafia' ? '🕵️ Mafia' : item.game_type.toUpperCase()} • #{item.room_code}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={[styles.outcomeBadge, isWin ? styles.outcomeBadgeWon : styles.outcomeBadgeLost]}>
+                        <Text style={[styles.outcomeText, isWin ? styles.outcomeTextWon : styles.outcomeTextLost]}>
+                          {isWin ? (language === 'ru' ? '+25 ПОБЕДА' : '+25 G\'ALABA') : (language === 'ru' ? '-15 ПОРАЖЕНИЕ' : '-15 MAG\'LUBIYAT')}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Bottom details row */}
+                    <View style={styles.matchDetailsRow}>
+                      <View style={styles.detailItem}>
+                        <Ionicons name={item.survived ? 'shield-checkmark' : 'skull-outline'} size={13} color={item.survived ? '#34d399' : '#94a3b8'} />
+                        <Text style={styles.detailText}>
+                          {item.survived
+                            ? (language === 'ru' ? 'Выжил' : 'Tirik qoldi')
+                            : (language === 'ru' ? 'Выбыл' : 'Chiqib ketdi')}
+                        </Text>
+                      </View>
+
+                      <View style={styles.detailItem}>
+                        <Ionicons name="time-outline" size={13} color="#94a3b8" />
+                        <Text style={styles.detailText}>{formatDuration(item.duration_seconds)}</Text>
+                      </View>
+
+                      <View style={styles.detailItem}>
+                        <Ionicons name="people-outline" size={13} color="#94a3b8" />
+                        <Text style={styles.detailText}>{item.total_players} {language === 'ru' ? 'игр.' : 'o\'yinchi'}</Text>
+                      </View>
+
+                      <Text style={styles.matchDateText}>{formatMatchTime(item.played_at)}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <View style={styles.emptyMasteryBox}>
+              <FontAwesome5 name="ghost" size={24} color="#64748b" style={{ marginBottom: 6 }} />
+              <Text style={styles.emptyMasteryTitle}>
+                {language === 'ru' ? 'Нет сыгранных матчей' : 'Hozircha o\'yinlar yo\'q'}
+              </Text>
+              <Text style={styles.emptyMasteryDesc}>
+                {language === 'ru'
+                  ? 'Сыграйте свой первый матч в Мафию, чтобы открыть историю достижений!'
+                  : 'Do\'stlaringiz bilan birinchi o\'yiningizni o\'ynang va tarixingizni yarating!'}
               </Text>
             </View>
           )}
@@ -1011,5 +1201,161 @@ const styles = StyleSheet.create({
     shadowOpacity: 0,
     elevation: 0,
     opacity: 0.65,
+  },
+  refreshBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+  },
+  formRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  formLabel: {
+    fontSize: 12,
+    color: '#94a3b8',
+    fontWeight: '600',
+  },
+  formDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formDotText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  streakBadge: {
+    marginLeft: 'auto',
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.3)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  streakText: {
+    color: '#f59e0b',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  filterTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  filterTab: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#0a1020',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  filterTabActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    borderColor: '#38bdf8',
+  },
+  filterTabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94a3b8',
+  },
+  filterTabTextActive: {
+    color: '#38bdf8',
+  },
+  loadingHistoryText: {
+    marginTop: 8,
+    color: '#94a3b8',
+    fontSize: 12,
+  },
+  matchCard: {
+    backgroundColor: '#0a1020',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  matchWonBorder: {
+    borderLeftWidth: 3,
+    borderLeftColor: '#10b981',
+  },
+  matchLostBorder: {
+    borderLeftWidth: 3,
+    borderLeftColor: '#ef4444',
+  },
+  matchTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  matchEmoji: {
+    fontSize: 22,
+  },
+  matchRoleName: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  matchMetaText: {
+    color: '#64748b',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  outcomeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  outcomeBadgeWon: {
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  outcomeBadgeLost: {
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  outcomeText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  outcomeTextWon: {
+    color: '#34d399',
+  },
+  outcomeTextLost: {
+    color: '#f87171',
+  },
+  matchDetailsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  detailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  detailText: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  matchDateText: {
+    marginLeft: 'auto',
+    color: '#64748b',
+    fontSize: 10,
   },
 });

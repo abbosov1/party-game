@@ -62,8 +62,17 @@ class WSMessage(BaseModel):
     type: str
     payload: Dict[str, Any] = Field(default_factory=dict)
 
+class AuthLoginRequest(BaseModel):
+    username: str
+    password: str
+    avatar_color: Optional[str] = "#6366f1"
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
 class GoogleLoginRequest(BaseModel):
     token: Optional[str] = None
+    id_token: Optional[str] = None
     email: Optional[str] = None
     google_id: Optional[str] = None
     suggested_username: Optional[str] = None

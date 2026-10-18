@@ -7,18 +7,20 @@ from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from .models import (
     Player, CreateRoomRequest, JoinRoomRequest, LeaveRoomRequest, GameType,
-    GoogleLoginRequest, UpdateProfileRequest, AddFriendRequest, RemoveFriendRequest, InviteFriendRequest,
+    AuthLoginRequest, RefreshTokenRequest, GoogleLoginRequest, UpdateProfileRequest,
+    AddFriendRequest, RemoveFriendRequest, InviteFriendRequest,
     SendFriendRequestModel, RespondFriendRequestModel, MuteInviteModel
 )
 from .rooms import room_manager
 from .db import (
-    init_db, get_or_create_google_user, get_user_by_id, update_user_profile,
+    init_db, authenticate_or_register_user, get_or_create_google_user, get_user_by_id, update_user_profile,
     search_users, get_friends, add_friend_by_username, remove_friend,
     create_room_invitation, get_pending_invitations_for_user, dismiss_room_invitation,
     search_users_for_friend_request, send_friend_request, get_incoming_friend_requests,
-    respond_to_friend_request, mute_room_invites_for_minute, is_room_invite_muted
+    respond_to_friend_request, mute_room_invites_for_minute, is_room_invite_muted,
+    get_user_game_history, get_user_game_stats_summary
 )
-from .auth import verify_google_token
+from .auth import verify_google_token, create_access_token, create_tokens, decode_access_token
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -53,17 +55,73 @@ def read_root():
 
 # --- AUTH & USER PROFILE ENDPOINTS ---
 
+@app.post("/auth/login")
+@app.post("/api/auth/login")
+async def auth_login(req: AuthLoginRequest):
+    try:
+        success, message, user, action = authenticate_or_register_user(
+            username=req.username,
+            password=req.password,
+            avatar_color=req.avatar_color or "#6366f1"
+        )
+        if not success or not user:
+            raise HTTPException(status_code=400, detail=message)
+
+        tokens = create_tokens(user_id=user["id"], username=user["username"])
+        return {
+            "status": "ok",
+            "message": message,
+            "action": action,
+            "user": user,
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens["refresh_token"],
+            "token": tokens["access_token"],
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error in auth_login: {e}")
+        raise HTTPException(status_code=400, detail=f"Authentication error: {str(e)}")
+
+@app.post("/auth/refresh")
+@app.post("/api/auth/refresh")
+async def auth_refresh(req: RefreshTokenRequest):
+    try:
+        payload = decode_access_token(req.refresh_token)
+        if not payload or payload.get("type") != "refresh":
+            raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+
+        user_id = payload.get("sub")
+        user = get_user_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        tokens = create_tokens(user_id=user["id"], username=user["username"])
+        return {
+            "status": "ok",
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens["refresh_token"],
+            "token": tokens["access_token"],
+            "user": user,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Refresh token error: {str(e)}")
+
+@app.post("/auth/google")
 @app.post("/api/auth/google")
 async def google_login(req: GoogleLoginRequest):
     try:
+        raw_token = req.id_token or req.token
         google_id = req.google_id
         email = req.email
         suggested = req.suggested_username
 
-        if req.token:
-            verified = await verify_google_token(req.token)
+        if raw_token:
+            verified = await verify_google_token(raw_token)
             if verified:
-                google_id = verified.get("google_id") or google_id
+                google_id = verified.get("google_id") or verified.get("sub") or google_id
                 email = verified.get("email") or email
                 if not suggested:
                     suggested = verified.get("name")
@@ -79,7 +137,14 @@ async def google_login(req: GoogleLoginRequest):
             suggested_username=suggested,
             avatar_color=req.avatar_color or "#6366f1"
         )
-        return {"status": "ok", "user": user}
+
+        jwt_token = create_access_token(user_id=user["id"], email=user.get("email", ""))
+        return {
+            "status": "ok",
+            "token": jwt_token,
+            "access_token": jwt_token,
+            "user": user
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -172,6 +237,51 @@ def google_oauth_callback():
 </html>"""
     return HTMLResponse(content=html_content)
 
+
+@app.get("/api/users/{user_id}/history")
+@app.get("/users/{user_id}/history")
+def get_user_history_endpoint(
+    user_id: str,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    game_type: Optional[str] = Query(None)
+):
+    try:
+        total, history = get_user_game_history(
+            user_id=user_id,
+            limit=limit,
+            offset=offset,
+            game_type=game_type
+        )
+        return {
+            "status": "ok",
+            "user_id": user_id,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "history": history
+        }
+    except Exception as e:
+        print(f"Error fetching user history: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/users/{user_id}/stats")
+@app.get("/users/{user_id}/stats")
+def get_user_stats_endpoint(user_id: str):
+    try:
+        stats = get_user_game_stats_summary(user_id)
+        if not stats:
+            raise HTTPException(status_code=404, detail="User not found")
+        return {
+            "status": "ok",
+            "user_id": user_id,
+            "stats": stats
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error fetching user stats: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/users/search")
 def search_student_users(q: str = Query("", min_length=1), current_user_id: str = ""):

@@ -3,6 +3,8 @@ import { UserProfile, FriendUser, SearchedUser, IncomingFriendRequest } from '..
 import { buildHttpUrl } from '../constants';
 
 const USER_SESSION_KEY = '@campus_party_user_session';
+export const ACCESS_TOKEN_KEY = '@campus_party_access_token';
+export const REFRESH_TOKEN_KEY = '@campus_party_refresh_token';
 
 export const authService = {
   async loadUserSession(): Promise<UserProfile | null> {
@@ -28,23 +30,39 @@ export const authService = {
   async clearUserSession(): Promise<void> {
     try {
       await AsyncStorage.removeItem(USER_SESSION_KEY);
+      await AsyncStorage.removeItem(ACCESS_TOKEN_KEY);
+      await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
     } catch (e) {
       console.warn('Failed to clear user session:', e);
     }
   },
 
-  async loginWithGoogle(
+  async getAccessToken(): Promise<string | null> {
+    try {
+      return await AsyncStorage.getItem(ACCESS_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  async getRefreshToken(): Promise<string | null> {
+    try {
+      return await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  async loginWithCredentials(
     serverHost: string,
     serverPort: string,
     payload: {
-      token?: string;
-      email?: string;
-      google_id?: string;
-      suggested_username?: string;
+      username: string;
+      password: string;
       avatar_color?: string;
     }
-  ): Promise<UserProfile> {
-    const url = buildHttpUrl(serverHost, serverPort, '/api/auth/google');
+  ): Promise<{ user: UserProfile; action: 'login' | 'register'; message: string }> {
+    const url = buildHttpUrl(serverHost, serverPort, '/api/auth/login');
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -56,11 +74,112 @@ export const authService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Kirishda xatolik yuz berdi (HTTP ${res.status})`);
+    }
+
+    const data = await res.json();
+    const user: UserProfile = data.user;
+
+    if (data.access_token) {
+      await AsyncStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
+      (user as any).session_token = data.access_token;
+    }
+    if (data.refresh_token) {
+      await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+    }
+
+    await this.saveUserSession(user);
+    return {
+      user,
+      action: data.action || 'login',
+      message: data.message || 'Muvaffaqiyatli kirdingiz!',
+    };
+  },
+
+  async refreshSession(serverHost: string, serverPort: string): Promise<UserProfile | null> {
+    const refreshToken = await this.getRefreshToken();
+    if (!refreshToken) return null;
+
+    try {
+      const url = buildHttpUrl(serverHost, serverPort, '/api/auth/refresh');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': '1',
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.access_token) {
+          await AsyncStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
+        }
+        if (data.refresh_token) {
+          await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+        }
+        if (data.user) {
+          await this.saveUserSession(data.user);
+          return data.user;
+        }
+      }
+    } catch (e) {
+      console.warn('Session refresh error:', e);
+    }
+    return null;
+  },
+
+  async loginWithGoogle(
+    serverHost: string,
+    serverPort: string,
+    payload: {
+      token?: string;
+      id_token?: string;
+      email?: string;
+      google_id?: string;
+      suggested_username?: string;
+      avatar_color?: string;
+    }
+  ): Promise<UserProfile> {
+    const postBody = {
+      ...payload,
+      token: payload.token || payload.id_token,
+      id_token: payload.id_token || payload.token,
+    };
+
+    let url = buildHttpUrl(serverHost, serverPort, '/api/auth/google');
+    let res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': '1',
+      },
+      body: JSON.stringify(postBody),
+    });
+
+    if (res.status === 404) {
+      url = buildHttpUrl(serverHost, serverPort, '/auth/google');
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': '1',
+        },
+        body: JSON.stringify(postBody),
+      });
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Login failed with status ${res.status}`);
     }
 
     const data = await res.json();
     const user: UserProfile = data.user;
+    if (data.token || data.access_token) {
+      (user as any).session_token = data.token || data.access_token;
+    }
     await this.saveUserSession(user);
     return user;
   },
@@ -281,5 +400,47 @@ export const authService = {
       },
       body: JSON.stringify({ invitation_id: invitationId, user_id: userId }),
     }).catch(() => {});
+  },
+
+  async getGameHistory(
+    serverHost: string,
+    serverPort: string,
+    userId: string,
+    limit: number = 20,
+    offset: number = 0,
+    gameType?: string
+  ): Promise<{ total: number; history: any[] }> {
+    let endpoint = `/api/users/${encodeURIComponent(userId)}/history?limit=${limit}&offset=${offset}`;
+    if (gameType) {
+      endpoint += `&game_type=${encodeURIComponent(gameType)}`;
+    }
+    const url = buildHttpUrl(serverHost, serverPort, endpoint);
+    const res = await fetch(url, {
+      headers: { 'ngrok-skip-browser-warning': '1' },
+    });
+    if (!res.ok) {
+      throw new Error('Failed to load game history');
+    }
+    const data = await res.json();
+    return {
+      total: data.total || 0,
+      history: data.history || [],
+    };
+  },
+
+  async getGameStats(
+    serverHost: string,
+    serverPort: string,
+    userId: string
+  ): Promise<any> {
+    const url = buildHttpUrl(serverHost, serverPort, `/api/users/${encodeURIComponent(userId)}/stats`);
+    const res = await fetch(url, {
+      headers: { 'ngrok-skip-browser-warning': '1' },
+    });
+    if (!res.ok) {
+      throw new Error('Failed to load game stats');
+    }
+    const data = await res.json();
+    return data.stats || null;
   },
 };

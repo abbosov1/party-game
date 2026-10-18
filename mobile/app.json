@@ -9,11 +9,13 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.partygame.app",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Mafia Online requires microphone access for real-time in-game voice communication."
       }
     },
     "android": {
+      "package": "com.partygame.app",
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS"

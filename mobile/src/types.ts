@@ -10,6 +10,28 @@ export interface FavoriteRoleItem {
   color: string;
 }
 
+export interface GameHistoryItem {
+  id: string;
+  room_code: string;
+  game_type: string;
+  role: string;
+  role_name: string;
+  outcome: 'won' | 'lost';
+  won: boolean;
+  winner_team: string;
+  rating_before: number;
+  rating_after: number;
+  rating_change: number;
+  survived: boolean;
+  total_players: number;
+  day_reached: number;
+  duration_seconds: number;
+  played_at: number;
+  details?: Record<string, any>;
+  emoji?: string;
+  role_color?: string;
+}
+
 export interface UserProfile {
   id: string;
   google_id?: string;
