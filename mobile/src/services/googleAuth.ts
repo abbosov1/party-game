@@ -12,14 +12,14 @@ export const GOOGLE_CLIENT_ID_STORAGE_KEY = '@campus_party_google_client_id';
 export const DEFAULT_GOOGLE_WEB_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
   process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ||
-  '1083918106693-3qai3thvvv9h39ng1hemjks0in5b6cj5.apps.googleusercontent.com';
+  '1048666939206-189ioqrice49jv9cbqfukb6fvc4fboc7.apps.googleusercontent.com';
 
 export const DEFAULT_GOOGLE_IOS_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '';
 
 export const DEFAULT_GOOGLE_CLIENT_SECRET =
   process.env.EXPO_PUBLIC_GOOGLE_CLIENT_SECRET ||
-  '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';
+  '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';
 
 export const TUNNEL_CALLBACK_URL =
   process.env.EXPO_PUBLIC_GOOGLE_CALLBACK_URL ||
