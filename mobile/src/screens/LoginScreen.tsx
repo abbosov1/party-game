@@ -164,9 +164,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <View style={styles.logoCircle}>
           <FontAwesome5 name="user-secret" size={38} color="#6366f1" />
         </View>
-        <Text style={styles.title}>MAFIA ONLINE</Text>
+        <Text style={styles.title}>PARTY GAME</Text>
         <Text style={styles.subtitle}>
-          Мафия и голосовые игры для компании друзей
+          Голосовые игры и Мафия для компании друзей
         </Text>
       </View>
 

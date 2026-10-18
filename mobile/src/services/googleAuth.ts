@@ -56,15 +56,11 @@ export const googleAuthService = {
     }
 
     // Authorized redirect URIs configured in Google Cloud Console
-    let redirectUri: string;
-    if (Platform.OS === 'web') {
-      redirectUri =
-        typeof window !== 'undefined' && window.location.origin
-          ? window.location.origin
-          : 'http://localhost:8081';
-    } else {
-      redirectUri = 'https://auth.expo.io';
-    }
+    // http://localhost:8081 is intercepted directly by native WebBrowser / ASWebAuthenticationSession
+    const redirectUri =
+      Platform.OS === 'web' && typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'http://localhost:8081';
 
     const nonce = Math.random().toString(36).substring(2) + Date.now().toString(36);
 
