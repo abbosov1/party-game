@@ -53,7 +53,7 @@ export const googleAuthService = {
 
     if (!clientId) {
       throw new Error(
-        'CLIENT_ID_REQUIRED: Для открытия официального окна Google (accounts.google.com) требуется Google Client ID.'
+        'CLIENT_ID_REQUIRED: Google Client ID is required to open official Google Sign-In.'
       );
     }
 
@@ -88,7 +88,7 @@ export const googleAuthService = {
       if (result.type === 'cancel' || result.type === 'dismiss') {
         return null; // User cancelled
       }
-      throw new Error(`Google авторизация отменена или не удалась (статус: ${result.type})`);
+      throw new Error(`Google authorization cancelled or failed (status: ${result.type})`);
     }
 
     // Parse tokens from return URL
@@ -137,7 +137,7 @@ export const googleAuthService = {
       if (errorMsg) {
         throw new Error(`Google OAuth error: ${errorMsg}`);
       }
-      throw new Error('Google не вернул токен авторизации. Попробуйте еще раз.');
+      throw new Error('Google did not return an authorization token. Please try again.');
     }
 
     // Verify and fetch official Google user profile from Google's userinfo API

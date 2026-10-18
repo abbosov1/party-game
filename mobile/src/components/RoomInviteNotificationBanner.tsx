@@ -6,6 +6,8 @@ import { Avatar } from './Avatar';
 import { presenceService } from '../services/presence';
 import { authService } from '../services/auth';
 
+import { useLanguage } from '../i18n/LanguageContext';
+
 interface RoomInviteNotificationBannerProps {
   currentUser: UserProfile | null;
   serverHost: string;
@@ -19,6 +21,8 @@ export const RoomInviteNotificationBanner: React.FC<RoomInviteNotificationBanner
   serverPort,
   onJoinRoom,
 }) => {
+  const { language } = useLanguage();
+  const isRu = language === 'ru';
   const [currentInvite, setCurrentInvite] = useState<RoomInvitation | null>(null);
 
   useEffect(() => {
@@ -75,7 +79,9 @@ export const RoomInviteNotificationBanner: React.FC<RoomInviteNotificationBanner
             <FontAwesome5 name="gamepad" size={26} color="#38bdf8" />
           </View>
 
-          <Text style={styles.title}>Приглашение в игру!</Text>
+          <Text style={styles.title}>
+            {isRu ? 'Приглашение в игру!' : 'Game Invitation!'}
+          </Text>
 
           <View style={styles.senderRow}>
             <Avatar
@@ -90,31 +96,41 @@ export const RoomInviteNotificationBanner: React.FC<RoomInviteNotificationBanner
                   🎓 {[currentInvite.university, currentInvite.faculty].filter(Boolean).join(' • ')}
                 </Text>
               )}
-              <Text style={styles.roomCodeBadge}>КОМНАТА: {currentInvite.room_code}</Text>
+              <Text style={styles.roomCodeBadge}>
+                {isRu ? 'КОМНАТА: ' : 'ROOM: '}{currentInvite.room_code}
+              </Text>
             </View>
           </View>
 
           <Text style={styles.desc}>
-            Ваш друг зовёт вас присоединиться к партии в Мафию прямо сейчас!
+            {isRu
+              ? 'Ваш друг зовёт вас присоединиться к партии в Мафию прямо сейчас!'
+              : 'Your friend is inviting you to join a Mafia match right now!'}
           </Text>
 
           <View style={styles.btnColumn}>
             {/* 1. Enter Room */}
             <TouchableOpacity style={styles.acceptBtn} onPress={handleAccept}>
               <Ionicons name="enter-outline" size={18} color="#ffffff" />
-              <Text style={styles.acceptBtnText}>Войти в игру</Text>
+              <Text style={styles.acceptBtnText}>
+                {isRu ? 'Войти в игру' : 'Join Game'}
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.btnRow}>
               {/* 2. Simple Decline */}
               <TouchableOpacity style={styles.declineBtn} onPress={handleDecline}>
-                <Text style={styles.declineBtnText}>Отклонить</Text>
+                <Text style={styles.declineBtnText}>
+                  {isRu ? 'Отклонить' : 'Decline'}
+                </Text>
               </TouchableOpacity>
 
               {/* 3. Decline for 1 Minute */}
               <TouchableOpacity style={styles.muteBtn} onPress={handleMuteMinute}>
                 <Ionicons name="timer-outline" size={15} color="#f59e0b" />
-                <Text style={styles.muteBtnText}>Отклонить на минуту</Text>
+                <Text style={styles.muteBtnText}>
+                  {isRu ? 'Отклонить на минуту' : 'Mute for 1 min'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>

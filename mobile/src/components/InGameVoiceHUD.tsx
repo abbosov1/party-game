@@ -10,6 +10,7 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import * as Haptics from 'expo-haptics';
 import { voiceService, VoiceState } from '../services/voice';
 import { VoiceSpeakingWaves } from './VoiceSpeakingWaves';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface InGameVoiceHUDProps {
   onOpenModeration: () => void;
@@ -21,7 +22,8 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
   onOpenModeration,
   myRole,
 }) => {
-  const isMafia = myRole === 'mafia' || myRole === 'don';
+  const { t } = useLanguage();
+  const isMafia = myRole === 'mafia' || myRole === 'don' || myRole === 'lawyer' || myRole === 'don_wife' || myRole === 'spy';
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
   useEffect(() => {
@@ -53,8 +55,8 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
 
     if (!isMafia) {
       Alert.alert(
-        'Общий стол (ALL)',
-        'Командный голосовой канал TEAM доступен исключительно для тайных совещаний Мафии. Мирные жители общаются за общим столом.'
+        t('voice_channel_all'),
+        t('voice_mafia_secret_radio_msg')
       );
       return;
     }
@@ -93,10 +95,10 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
                 voiceState.isMicMuted && { color: '#f87171' },
               ]}
             >
-              {voiceState.isMicMuted ? 'MUTED' : 'LIVE'}
+              {voiceState.isMicMuted ? t('hud_muted') : t('hud_live')}
             </Text>
             <Text style={styles.btnSub}>
-              {voiceState.isMicMuted ? 'TAP TO TALK' : 'MIC ON'}
+              {voiceState.isMicMuted ? t('hud_tap_to_talk') : t('hud_mic_on')}
             </Text>
           </View>
         </TouchableOpacity>
@@ -124,10 +126,10 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
                 voiceState.isSpeakerMuted && { color: '#ef4444' },
               ]}
             >
-              {voiceState.isSpeakerMuted ? 'MUTED' : 'LIVE'}
+              {voiceState.isSpeakerMuted ? t('hud_muted') : t('hud_live')}
             </Text>
             <Text style={styles.btnSub}>
-              {voiceState.isSpeakerMuted ? 'TAP TO HEAR' : 'SPEAKER ON'}
+              {voiceState.isSpeakerMuted ? t('hud_tap_to_hear') : t('hud_speaker_on')}
             </Text>
           </View>
         </TouchableOpacity>
@@ -160,10 +162,10 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
                   : { color: '#38bdf8' },
               ]}
             >
-              {isMafia && voiceState.channel === 'team' ? 'MAFIA' : 'ALL'}
+              {isMafia && voiceState.channel === 'team' ? 'MAFIA' : t('hud_channel_all')}
             </Text>
             <Text style={styles.btnSub}>
-              {isMafia && voiceState.channel === 'team' ? 'TEAM' : 'CHANNEL'}
+              {isMafia && voiceState.channel === 'team' ? t('hud_channel_team') : t('hud_channel_sub')}
             </Text>
           </View>
         </TouchableOpacity>
@@ -183,7 +185,7 @@ export const InGameVoiceHUD: React.FC<InGameVoiceHUDProps> = ({
             color={mutedPlayersCount > 0 ? '#fbbf24' : '#cbd5e1'}
           />
           <Text style={styles.moderationText} numberOfLines={1}>
-            PLAYERS {mutedPlayersCount > 0 ? `(${mutedPlayersCount})` : ''}
+            {t('hud_players_sub')} {mutedPlayersCount > 0 ? `(${mutedPlayersCount})` : ''}
           </Text>
         </TouchableOpacity>
       </View>

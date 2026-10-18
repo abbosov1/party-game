@@ -15,6 +15,7 @@ import { Player } from '../types';
 import { Avatar } from './Avatar';
 import { voiceService, VoiceState, VoiceChannel, MicMode } from '../services/voice';
 import { VoiceSpeakingWaves } from './VoiceSpeakingWaves';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface VoiceModerationModalProps {
   visible: boolean;
@@ -31,6 +32,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
   myPlayerId,
   myRole,
 }) => {
+  const { t } = useLanguage();
   const [voiceState, setVoiceState] = useState<VoiceState>(voiceService.getState());
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
     voiceService.setPlayerVolume(playerId, vol);
   };
 
-  const isMafia = myRole === 'mafia' || myRole === 'don';
+  const isMafia = myRole === 'mafia' || myRole === 'don' || myRole === 'lawyer' || myRole === 'don_wife' || myRole === 'spy';
 
   const handleSelectChannel = (channel: VoiceChannel) => {
     try {
@@ -60,9 +62,9 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
 
     if (channel === 'team' && !isMafia) {
       Alert.alert(
-        'Secret Mafia Radio 📻',
-        'The TEAM voice channel is strictly reserved for the Mafia syndicate during the game to secretly coordinate hits without town discovery. Innocent town members cannot switch to it.',
-        [{ text: 'Understood' }]
+        t('voice_mafia_secret_radio_title'),
+        t('voice_mafia_secret_radio_msg'),
+        [{ text: t('understood') }]
       );
       return;
     }
@@ -85,9 +87,9 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <MaterialCommunityIcons name="account-voice" size={24} color="#38bdf8" />
               <View>
-                <Text style={styles.headerTitle}>VOICE & MODERATION</Text>
+                <Text style={styles.headerTitle}>{t('voice_title')}</Text>
                 <Text style={styles.headerSubtitle}>
-                  PUBG / MLBB Style Audio Controls & Local Muting
+                  {t('voice_subtitle')}
                 </Text>
               </View>
             </View>
@@ -99,7 +101,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
           <ScrollView style={styles.scrollBody} contentContainerStyle={{ paddingBottom: 30 }}>
             {/* 1. CHANNEL SELECTION (ALL vs TEAM) */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionLabel}>VOICE CHANNEL (TRANSMIT)</Text>
+              <Text style={styles.sectionLabel}>{t('voice_channel_radio')}</Text>
               <View style={styles.segmentedRow}>
                 <TouchableOpacity
                   style={[
@@ -119,7 +121,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                       voiceState.channel === 'all' && styles.segmentTextActive,
                     ]}
                   >
-                    ALL CHAT
+                    {t('voice_channel_all')}
                   </Text>
                 </TouchableOpacity>
 
@@ -147,7 +149,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                       !isMafia && { color: '#64748b' },
                     ]}
                   >
-                    {isMafia ? 'MAFIA (TEAM)' : 'TEAM (MAFIA ONLY)'}
+                    {isMafia ? t('voice_channel_mafia_closed') : t('voice_channel_mafia_locked')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -156,7 +158,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
 
             {/* 3. MASTER AUDIO TOGGLES */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionLabel}>MASTER CONTROLS</Text>
+              <Text style={styles.sectionLabel}>{t('voice_master_audio')}</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <TouchableOpacity
                   style={[
@@ -171,7 +173,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                     color={voiceState.isMicMuted ? '#ef4444' : '#10b981'}
                   />
                   <Text style={styles.masterToggleText}>
-                    {voiceState.isMicMuted ? 'UNMUTE MIC' : 'MUTE MIC'}
+                    {voiceState.isMicMuted ? t('voice_mic_on') : t('voice_mic_off')}
                   </Text>
                 </TouchableOpacity>
 
@@ -188,7 +190,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                     color={voiceState.isSpeakerMuted ? '#ef4444' : '#38bdf8'}
                   />
                   <Text style={styles.masterToggleText}>
-                    {voiceState.isSpeakerMuted ? 'ENABLE AUDIO' : 'MUTE ALL (DEAFEN)'}
+                    {voiceState.isSpeakerMuted ? t('voice_sound_on') : t('voice_sound_mute_all')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -198,10 +200,10 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
             <View style={styles.playersSection}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionLabel}>
-                  PARTICIPANTS & LOCAL MUTING ({players.length})
+                  {t('voice_participants_volume', { count: players.length })}
                 </Text>
                 <Text style={styles.sectionHelp}>
-                  Tap speaker to mute locally
+                  {t('voice_tap_to_mute')}
                 </Text>
               </View>
 
@@ -234,7 +236,7 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                       <View style={{ marginLeft: 10, flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <Text style={styles.playerName} numberOfLines={1}>
-                            {p.nickname} {isMe ? '(You)' : ''}
+                            {p.nickname} {isMe ? t('voice_you') : ''}
                           </Text>
                           {p.role && (
                             <View style={styles.roleTag}>
@@ -245,12 +247,12 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
                           {isSpeaking && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              <Text style={styles.speakingText}>Speaking</Text>
+                              <Text style={styles.speakingText}>{t('hud_live')}</Text>
                               <VoiceSpeakingWaves isSpeaking={true} size="small" />
                             </View>
                           )}
                           {isLocallyMuted && (
-                            <Text style={styles.mutedText}>Locally Muted</Text>
+                            <Text style={styles.mutedText}>{t('hud_muted')}</Text>
                           )}
                         </View>
                       </View>
@@ -304,13 +306,13 @@ export const VoiceModerationModal: React.FC<VoiceModerationModalProps> = ({
                               isLocallyMuted && { color: '#ffffff' },
                             ]}
                           >
-                            {isLocallyMuted ? 'MUTED' : 'MUTE'}
+                            {isLocallyMuted ? t('hud_muted') : 'MUTE'}
                           </Text>
                         </TouchableOpacity>
                       </View>
                     ) : (
                       <View style={styles.youBadge}>
-                        <Text style={styles.youBadgeText}>YOU</Text>
+                        <Text style={styles.youBadgeText}>{t('voice_you').replace(/[()]/g, '')}</Text>
                       </View>
                     )}
                   </View>

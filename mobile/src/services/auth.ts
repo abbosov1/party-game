@@ -126,7 +126,7 @@ export const authService = {
       headers: { 'ngrok-skip-browser-warning': '1' },
     });
     if (!res.ok) {
-      throw new Error('Ошибка поиска пользователей');
+      throw new Error('User search failed');
     }
     const data = await res.json();
     return data.users || [];
@@ -150,7 +150,7 @@ export const authService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Не удалось отправить запрос в друзья');
+      throw new Error(err.detail || 'Failed to send friend request');
     }
 
     return await res.json();
@@ -166,7 +166,7 @@ export const authService = {
       headers: { 'ngrok-skip-browser-warning': '1' },
     });
     if (!res.ok) {
-      throw new Error('Ошибка загрузки входящих запросов');
+      throw new Error('Failed to load incoming requests');
     }
     const data = await res.json();
     return data.requests || [];
@@ -195,7 +195,7 @@ export const authService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Не удалось ответить на запрос');
+      throw new Error(err.detail || 'Failed to respond to request');
     }
 
     return await res.json();

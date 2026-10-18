@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,60 +9,146 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { FontAwesome5, Ionicons, AntDesign, MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome5, Ionicons, AntDesign, Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Clipboard from 'expo-clipboard';
 import { UserProfile } from '../types';
 import { Avatar } from '../components/Avatar';
 import { AVATAR_COLORS } from '../constants';
 import { authService } from '../services/auth';
+import { useLanguage } from '../i18n/LanguageContext';
+import { formatCourse } from '../i18n/formatters';
 
 interface ProfileScreenProps {
   user: UserProfile;
   serverHost: string;
   serverPort: string;
   onProfileUpdated: (updated: UserProfile) => void;
-  onLogout: () => void;
 }
 
-const COURSES = ['1 курс', '2 курс', '3 курс', '4 курс', 'Магистратура', 'Выпускник'];
+const COURSE_KEYS = [
+  { key: '1 курс', labelKey: 'courses_1' },
+  { key: '2 курс', labelKey: 'courses_2' },
+  { key: '3 курс', labelKey: 'courses_3' },
+  { key: '4 курс', labelKey: 'courses_4' },
+  { key: 'Магистратура', labelKey: 'courses_master' },
+  { key: 'Выпускник', labelKey: 'courses_grad' },
+] as const;
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   user,
   serverHost,
   serverPort,
   onProfileUpdated,
-  onLogout,
 }) => {
+  const { language, t } = useLanguage();
+
+  // Edit Mode state
+  const [isEditing, setIsEditing] = useState(false);
+
+  // Form values
+  const defaultCourse = user.course || formatCourse('1 курс', language);
   const [username, setUsername] = useState(user.username || '');
   const [university, setUniversity] = useState(user.university || '');
   const [faculty, setFaculty] = useState(user.faculty || '');
-  const [course, setCourse] = useState(user.course || '1 курс');
+  const [course, setCourse] = useState(defaultCourse);
   const [bio, setBio] = useState(user.bio || '');
   const [avatarColor, setAvatarColor] = useState(user.avatar_color || AVATAR_COLORS[6]);
+
+  // Baseline initial values to compare changes against
+  const [initialData, setInitialData] = useState({
+    username: user.username || '',
+    university: user.university || '',
+    faculty: user.faculty || '',
+    course: defaultCourse,
+    bio: user.bio || '',
+    avatarColor: user.avatar_color || AVATAR_COLORS[6],
+  });
+
   const [isSaving, setIsSaving] = useState(false);
+  const [copiedUsername, setCopiedUsername] = useState(false);
+
+  // Keep in sync if parent user updates
+  useEffect(() => {
+    const curCourse = user.course || formatCourse('1 курс', language);
+    const updated = {
+      username: user.username || '',
+      university: user.university || '',
+      faculty: user.faculty || '',
+      course: curCourse,
+      bio: user.bio || '',
+      avatarColor: user.avatar_color || AVATAR_COLORS[6],
+    };
+    setInitialData(updated);
+    if (!isEditing) {
+      setUsername(updated.username);
+      setUniversity(updated.university);
+      setFaculty(updated.faculty);
+      setCourse(updated.course);
+      setBio(updated.bio);
+      setAvatarColor(updated.avatarColor);
+    }
+  }, [user, language]);
+
+  // Check if anything has been modified by the user
+  const hasChanges =
+    username.trim() !== initialData.username.trim() ||
+    university.trim() !== initialData.university.trim() ||
+    faculty.trim() !== initialData.faculty.trim() ||
+    formatCourse(course, 'ru') !== formatCourse(initialData.course, 'ru') ||
+    bio.trim() !== initialData.bio.trim() ||
+    avatarColor !== initialData.avatarColor;
 
   // Validate username: only Latin letters, numbers, and underscore _
   const validateUsernameLocally = (val: string): { isValid: boolean; message: string } => {
     if (!val || val.trim().length === 0) {
-      return { isValid: false, message: 'Username не может быть пустым' };
+      return { isValid: false, message: t('err_username_empty') };
     }
     if (val.length < 3 || val.length > 24) {
-      return { isValid: false, message: 'Длина от 3 до 24 символов' };
+      return { isValid: false, message: t('err_username_len') };
     }
     const regex = /^[a-zA-Z0-9_]+$/;
     if (!regex.test(val)) {
       return {
         isValid: false,
-        message: 'Только латинские буквы (a-z), цифры (0-9) и символ подчеркивания (_)',
+        message: t('err_username_chars'),
       };
     }
-    return { isValid: true, message: 'Username корректен' };
+    return { isValid: true, message: t('username_valid_msg') };
   };
 
   const usernameStatus = validateUsernameLocally(username);
 
+  const handleCopyUsername = async () => {
+    const textToCopy = `@${username || user.username}`;
+    await Clipboard.setStringAsync(textToCopy);
+    setCopiedUsername(true);
+    setTimeout(() => {
+      setCopiedUsername(false);
+    }, 2000);
+  };
+
+  const handleStartEditing = () => {
+    setIsEditing(true);
+  };
+
+  const handleCancelEditing = () => {
+    setUsername(initialData.username);
+    setUniversity(initialData.university);
+    setFaculty(initialData.faculty);
+    setCourse(initialData.course);
+    setBio(initialData.bio);
+    setAvatarColor(initialData.avatarColor);
+    setIsEditing(false);
+  };
+
   const handleSave = async () => {
+    if (!hasChanges) {
+      return;
+    }
+
     if (!usernameStatus.isValid) {
-      Alert.alert('Некорректный username', usernameStatus.message);
+      Alert.alert(t('error'), usernameStatus.message);
       return;
     }
 
@@ -77,258 +163,690 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         bio: bio.trim(),
         avatar_color: avatarColor,
       });
+
+      const newInitials = {
+        username: updated.username,
+        university: updated.university || '',
+        faculty: updated.faculty || '',
+        course: updated.course || formatCourse('1 курс', language),
+        bio: updated.bio || '',
+        avatarColor: updated.avatar_color,
+      };
+      setInitialData(newInitials);
       onProfileUpdated(updated);
-      Alert.alert('✅ Успешно', 'Данные вашего профиля сохранены!');
+      setIsEditing(false);
+      Alert.alert(`✅ ${t('profile_saved')}`, t('profile_saved_msg'));
     } catch (err: any) {
-      Alert.alert('Ошибка сохранения', err.message || 'Не удалось обновить профиль');
+      Alert.alert(t('error'), err.message || (language === 'ru' ? 'Не удалось обновить профиль' : 'Failed to update profile'));
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleConfirmLogout = () => {
-    Alert.alert('Выход из профиля', 'Вы уверены, что хотите выйти из аккаунта?', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Выйти',
-        style: 'destructive',
-        onPress: () => {
-          authService.clearUserSession();
-          onLogout();
-        },
-      },
-    ]);
-  };
+  const gamesPlayed = user.games_played ?? 0;
+  const gamesWon = user.games_won ?? 0;
+  const rating = user.rating ?? 1000;
+  const level = user.level ?? Math.max(1, Math.floor(gamesPlayed / 3) + 1);
+  const winRate = gamesPlayed > 0 ? Math.round((gamesWon / gamesPlayed) * 100) : 0;
+  const favoriteRoles = user.favorite_roles ?? [];
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.title}>ПРОФИЛЬ ИГРОКА</Text>
-        <Text style={styles.subtitle}>Персональные данные и настройки аккаунта</Text>
-      </View>
-
-      {/* Avatar & Account Banner */}
-      <View style={styles.avatarSection}>
-        <Avatar name={username || 'U'} color={avatarColor} size={84} />
-        <View style={styles.emailBadge}>
-          <AntDesign name="google" size={14} color="#ea4335" />
-          <Text style={styles.emailText}>{user.email}</Text>
-        </View>
-        <Text style={styles.userIdText}>ID: {user.id.slice(0, 8)}...</Text>
-      </View>
-
-      {/* Choose Avatar Color */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>ЦВЕТ АВАТАРА</Text>
-        <View style={styles.colorsRow}>
-          {AVATAR_COLORS.map((col) => (
-            <TouchableOpacity
-              key={col}
-              onPress={() => setAvatarColor(col)}
-              style={[
-                styles.colorDot,
-                { backgroundColor: col },
-                avatarColor === col && styles.colorDotSelected,
-              ]}
-            />
-          ))}
-        </View>
-      </View>
-
-      {/* Student Profile Info Form */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>ДАННЫЕ ПРОФИЛЯ</Text>
-
-        {/* Username */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.fieldHeaderRow}>
-            <Text style={styles.fieldLabel}>Уникальный Username</Text>
-            <Text
-              style={[
-                styles.validationText,
-                { color: usernameStatus.isValid ? '#10b981' : '#f87171' },
-              ]}
-            >
-              {usernameStatus.isValid ? '✓ Допустимо' : '⚠ Ошибка'}
-            </Text>
+    <View style={styles.rootContainer}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {/* Top Syndicate Badge & Header */}
+        <View style={styles.header}>
+          <View style={styles.syndicateTag}>
+            <View style={styles.pulsingRedDot} />
+            <Text style={styles.syndicateTagText}>{t('dossier_tag')}</Text>
           </View>
-          <View style={styles.inputWithIcon}>
-            <Text style={styles.atSign}>@</Text>
-            <TextInput
-              style={styles.textInputWithPrefix}
-              value={username}
-              onChangeText={setUsername}
-              placeholder="alex_99"
-              placeholderTextColor="#64748b"
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={24}
-            />
-          </View>
-          <Text style={styles.fieldHint}>
-            Только латинские буквы, цифры и символ подчеркивания (_). Без пробелов и точек.
-          </Text>
+          <Text style={styles.title}>{t('profile_title')}</Text>
+          <Text style={styles.subtitle}>{t('profile_subtitle')}</Text>
         </View>
 
-        {/* University */}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Где учится (ВУЗ / University)</Text>
-          <TextInput
-            style={styles.textInput}
-            value={university}
-            onChangeText={setUniversity}
-            placeholder="Например: ТУИТ, МГУ, НИУ ВШЭ, Inha..."
-            placeholderTextColor="#64748b"
-            maxLength={40}
-          />
-        </View>
-
-        {/* Faculty */}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Факультет / Направление</Text>
-          <TextInput
-            style={styles.textInput}
-            value={faculty}
-            onChangeText={setFaculty}
-            placeholder="Например: Компьютерная инженерия, Экономика..."
-            placeholderTextColor="#64748b"
-            maxLength={40}
-          />
-        </View>
-
-        {/* Course */}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>На каком курсе</Text>
-          <View style={styles.courseChipsRow}>
-            {COURSES.map((c) => (
-              <TouchableOpacity
-                key={c}
-                style={[styles.courseChip, course === c && styles.courseChipActive]}
-                onPress={() => setCourse(c)}
+        {/* Holographic Profile Hero Card */}
+        <View style={styles.profileHeroCard}>
+          <LinearGradient
+            colors={['rgba(49, 46, 129, 0.45)', 'rgba(30, 27, 75, 0.65)', 'rgba(13, 21, 39, 0.98)']}
+            style={styles.profileHeroGrad}
+          >
+            {/* Avatar in Glowing Gradient Ring */}
+            <View style={styles.avatarGlowWrapper}>
+              <LinearGradient
+                colors={['#6366f1', '#a855f7', '#ec4899']}
+                style={styles.avatarRingGrad}
               >
-                <Text
-                  style={[styles.courseChipText, course === c && styles.courseChipTextActive]}
+                <Avatar name={username || 'U'} color={avatarColor} size={76} />
+              </LinearGradient>
+              <View style={styles.onlineBadge} />
+            </View>
+
+            <View style={{ alignItems: 'center', marginTop: 12 }}>
+              {/* Username + LVL + Copy Button Row */}
+              <View style={styles.heroUsernameRow}>
+                <Text style={styles.heroUsername}>@{username || user.username}</Text>
+                <View style={styles.rankBadge}>
+                  <Text style={styles.rankBadgeText}>LVL {level}</Text>
+                </View>
+
+                {/* Copy Button */}
+                <TouchableOpacity
+                  style={[styles.copyBtn, copiedUsername && styles.copyBtnSuccess]}
+                  onPress={handleCopyUsername}
+                  activeOpacity={0.7}
                 >
-                  {c}
-                </Text>
-              </TouchableOpacity>
+                  <Ionicons
+                    name={copiedUsername ? 'checkmark-circle' : 'copy-outline'}
+                    size={14}
+                    color={copiedUsername ? '#10b981' : '#38bdf8'}
+                  />
+                  <Text style={[styles.copyBtnText, copiedUsername && styles.copyBtnTextSuccess]}>
+                    {copiedUsername ? t('copied') : t('copy_username')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.heroEduText} numberOfLines={1}>
+                {[university, faculty, formatCourse(course, language)].filter(Boolean).join(' • ') ||
+                  t('profile_default_network')}
+              </Text>
+
+              {/* Email Pill */}
+              <View style={styles.emailBadge}>
+                <AntDesign name="google" size={13} color="#ea4335" />
+                <Text style={styles.emailText}>{user.email}</Text>
+              </View>
+            </View>
+
+            {/* Quick Stats Grid: ИГР, ПОБЕД, РЕЙТИНГ */}
+            <View style={styles.statsGrid}>
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{t('stat_games')}</Text>
+                <Text style={styles.statValue}>{gamesPlayed}</Text>
+              </View>
+
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{t('stat_wins')}</Text>
+                <Text style={[styles.statValue, { color: '#34d399' }]}>{winRate}%</Text>
+              </View>
+
+              <View style={styles.statBox}>
+                <Text style={styles.statLabel}>{t('stat_rating')}</Text>
+                <Text style={[styles.statValue, { color: '#fbbf24' }]}>{rating}</Text>
+              </View>
+            </View>
+          </LinearGradient>
+        </View>
+
+        {/* Role Masteries (Любимые роли Mafioso) */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.sectionTitle}>{t('favorite_roles')}</Text>
+            <Text style={styles.masterySub}>{t('mastery_sub')}</Text>
+          </View>
+
+          {favoriteRoles.length > 0 ? (
+            favoriteRoles.map((fr, idx) => {
+              const winWord = language === 'en'
+                ? (fr.wins === 1 ? t('wins_1') : t('wins_many'))
+                : (fr.wins === 1 ? t('wins_1') : (fr.wins >= 2 && fr.wins <= 4 ? t('wins_2_4') : t('wins_many')));
+
+              return (
+                <View key={fr.role || idx} style={{ marginBottom: idx < favoriteRoles.length - 1 ? 12 : 0 }}>
+                  <View style={styles.masteryRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.roleEmoji}>{fr.emoji}</Text>
+                      <Text style={styles.roleName}>{fr.role_name}</Text>
+                    </View>
+                    <Text style={[styles.roleWinText, { color: fr.color }]}>
+                      {fr.wins} {winWord} ({fr.win_rate}%)
+                    </Text>
+                  </View>
+                  <View style={styles.progressBarTrack}>
+                    <View
+                      style={[
+                        styles.progressBarFill,
+                        { width: `${Math.max(5, Math.min(100, fr.win_rate))}%`, backgroundColor: fr.color },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            })
+          ) : (
+            <View style={styles.emptyMasteryBox}>
+              <FontAwesome5 name="medal" size={24} color="#64748b" style={{ marginBottom: 6 }} />
+              <Text style={styles.emptyMasteryTitle}>{t('no_matches')}</Text>
+              <Text style={styles.emptyMasteryDesc}>
+                {t('play_first_games')}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Choose Avatar Color */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.sectionTitle}>{t('avatar_color')}</Text>
+            {!isEditing && (
+              <Text style={styles.readOnlyBadge}>{t('read_only')}</Text>
+            )}
+          </View>
+          <View style={styles.colorsRow}>
+            {AVATAR_COLORS.map((col) => (
+              <TouchableOpacity
+                key={col}
+                onPress={() => isEditing && setAvatarColor(col)}
+                disabled={!isEditing}
+                style={[
+                  styles.colorDot,
+                  { backgroundColor: col },
+                  avatarColor === col && styles.colorDotSelected,
+                  !isEditing && avatarColor !== col && { opacity: 0.4 },
+                ]}
+              />
             ))}
           </View>
         </View>
 
-        {/* Bio */}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>О себе (Bio)</Text>
-          <TextInput
-            style={[styles.textInput, styles.bioInput]}
-            value={bio}
-            onChangeText={setBio}
-            placeholder="Расскажите пару слов о себе однокурсникам..."
-            placeholderTextColor="#64748b"
-            multiline
-            numberOfLines={3}
-            maxLength={120}
-          />
+        {/* Profile Editing Form */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.sectionTitle}>{t('profile_data')}</Text>
+            {isEditing ? (
+              <View style={styles.editingModeBadge}>
+                <Feather name="edit-2" size={12} color="#38bdf8" />
+                <Text style={styles.editingModeBadgeText}>{t('edit_mode')}</Text>
+              </View>
+            ) : (
+              <View style={styles.viewModeBadge}>
+                <Ionicons name="lock-closed" size={12} color="#64748b" />
+                <Text style={styles.viewModeBadgeText}>{t('view_mode')}</Text>
+              </View>
+            )}
+          </View>
+
+          {/* Username */}
+          <View style={styles.fieldGroup}>
+            <View style={styles.fieldHeaderRow}>
+              <Text style={styles.fieldLabel}>{t('unique_username')}</Text>
+              {isEditing && (
+                <Text
+                  style={[
+                    styles.validationText,
+                    { color: usernameStatus.isValid ? '#10b981' : '#f87171' },
+                  ]}
+                >
+                  {usernameStatus.isValid ? t('valid') : t('invalid')}
+                </Text>
+              )}
+            </View>
+            <View style={[styles.inputWithIcon, !isEditing && styles.inputReadOnly]}>
+              <Text style={styles.atSign}>@</Text>
+              <TextInput
+                style={styles.textInputWithPrefix}
+                value={username}
+                onChangeText={setUsername}
+                placeholder="alex_99"
+                placeholderTextColor="#64748b"
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={24}
+                editable={isEditing}
+              />
+            </View>
+            {isEditing && (
+              <Text style={styles.fieldHint}>
+                {t('username_hint')}
+              </Text>
+            )}
+          </View>
+
+          {/* University */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('university_label')}</Text>
+            <TextInput
+              style={[styles.textInput, !isEditing && styles.inputReadOnly]}
+              value={university}
+              onChangeText={setUniversity}
+              placeholder={t('university_placeholder')}
+              placeholderTextColor="#64748b"
+              maxLength={40}
+              editable={isEditing}
+            />
+          </View>
+
+          {/* Faculty */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('faculty_label')}</Text>
+            <TextInput
+              style={[styles.textInput, !isEditing && styles.inputReadOnly]}
+              value={faculty}
+              onChangeText={setFaculty}
+              placeholder={t('faculty_placeholder')}
+              placeholderTextColor="#64748b"
+              maxLength={40}
+              editable={isEditing}
+            />
+          </View>
+
+          {/* Course */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('course_label')}</Text>
+            <View style={styles.courseChipsRow}>
+              {COURSE_KEYS.map((item) => {
+                const isSelected = formatCourse(course, 'ru') === formatCourse(item.key, 'ru');
+                return (
+                  <TouchableOpacity
+                    key={item.key}
+                    style={[
+                      styles.courseChip,
+                      isSelected && styles.courseChipActive,
+                      !isEditing && !isSelected && styles.courseChipDisabled,
+                    ]}
+                    onPress={() => isEditing && setCourse(formatCourse(item.key, language))}
+                    disabled={!isEditing}
+                  >
+                    <Text
+                      style={[
+                        styles.courseChipText,
+                        isSelected && styles.courseChipTextActive,
+                      ]}
+                    >
+                      {t(item.labelKey as any)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Bio */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>{t('bio_label')}</Text>
+            <TextInput
+              style={[styles.textInput, styles.bioInput, !isEditing && styles.inputReadOnly]}
+              value={bio}
+              onChangeText={setBio}
+              placeholder={t('bio_placeholder')}
+              placeholderTextColor="#64748b"
+              multiline
+              numberOfLines={3}
+              maxLength={120}
+              editable={isEditing}
+            />
+          </View>
         </View>
-      </View>
 
-      {/* Save Button */}
-      <TouchableOpacity
-        style={[styles.saveBtn, isSaving && styles.btnDisabled]}
-        onPress={handleSave}
-        disabled={isSaving}
-      >
-        {isSaving ? (
-          <ActivityIndicator color="#ffffff" />
+        {/* Action Buttons Area: Toggle between "Edit Profile" and "Save Profile" */}
+        {!isEditing ? (
+          /* "ИЗМЕНИТЬ ДАННЫЕ" Button */
+          <TouchableOpacity
+            style={styles.editBtnWrapper}
+            onPress={handleStartEditing}
+            activeOpacity={0.85}
+          >
+            <LinearGradient
+              colors={['#4f46e5', '#6366f1', '#4338ca']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.actionBtnGrad}
+            >
+              <Feather name="edit-3" size={18} color="#ffffff" />
+              <Text style={styles.actionBtnText}>{t('btn_edit_profile')}</Text>
+            </LinearGradient>
+          </TouchableOpacity>
         ) : (
-          <>
-            <Ionicons name="checkmark-circle-outline" size={20} color="#ffffff" />
-            <Text style={styles.saveBtnText}>СОХРАНИТЬ ПРОФИЛЬ</Text>
-          </>
-        )}
-      </TouchableOpacity>
+          /* "СОХРАНИТЬ ПРОФИЛЬ" (Disabled until changes made) + "ОТМЕНА" */
+          <View style={styles.editActionsRow}>
+            {/* Cancel Button */}
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              onPress={handleCancelEditing}
+              disabled={isSaving}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.cancelBtnText}>{t('btn_cancel_edit')}</Text>
+            </TouchableOpacity>
 
-      {/* Logout Button */}
-      <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
-        <Ionicons name="log-out-outline" size={18} color="#ef4444" />
-        <Text style={styles.logoutBtnText}>Выйти из аккаунта</Text>
-      </TouchableOpacity>
-    </ScrollView>
+            {/* Save Button (Disabled if !hasChanges) */}
+            <TouchableOpacity
+              style={[
+                styles.saveBtnWrapper,
+                (!hasChanges || !usernameStatus.isValid || isSaving) && styles.saveBtnDisabled,
+              ]}
+              onPress={handleSave}
+              disabled={!hasChanges || !usernameStatus.isValid || isSaving}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={
+                  hasChanges && usernameStatus.isValid && !isSaving
+                    ? ['#059669', '#0d9488', '#0f766e']
+                    : ['#1e293b', '#1e293b', '#0f172a']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.actionBtnGrad}
+              >
+                {isSaving ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons
+                      name="checkmark-circle-outline"
+                      size={20}
+                      color={hasChanges && usernameStatus.isValid ? '#ffffff' : '#64748b'}
+                    />
+                    <Text
+                      style={[
+                        styles.actionBtnText,
+                        (!hasChanges || !usernameStatus.isValid) && styles.actionBtnTextDisabled,
+                      ]}
+                    >
+                      {t('btn_save_profile')}
+                    </Text>
+                  </>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+    backgroundColor: '#060b14',
+  },
   container: {
-    padding: 20,
-    paddingTop: 54,
+    padding: 18,
+    paddingTop: 50,
     paddingBottom: 40,
-    backgroundColor: '#090d16',
   },
   header: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
+  },
+  syndicateTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    gap: 8,
+    marginBottom: 12,
+  },
+  pulsingRedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ef4444',
+  },
+  syndicateTagText: {
+    color: '#f87171',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   title: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '900',
     color: '#ffffff',
-    letterSpacing: 1.5,
+    letterSpacing: 2,
+    textAlign: 'center',
   },
   subtitle: {
     fontSize: 13,
     color: '#94a3b8',
     marginTop: 4,
+    textAlign: 'center',
+    fontWeight: '600',
   },
-  avatarSection: {
-    alignItems: 'center',
+  profileHeroCard: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(99, 102, 241, 0.3)',
     marginBottom: 20,
+  },
+  profileHeroGrad: {
+    padding: 22,
+    alignItems: 'center',
+  },
+  avatarGlowWrapper: {
+    position: 'relative',
+  },
+  avatarRingGrad: {
+    padding: 3,
+    borderRadius: 44,
+  },
+  onlineBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#10b981',
+    borderWidth: 3,
+    borderColor: '#0b1120',
+  },
+  heroUsernameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  heroUsername: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  rankBadge: {
+    backgroundColor: 'rgba(99, 102, 241, 0.25)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.5)',
+  },
+  rankBadgeText: {
+    color: '#a5b4fc',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  copyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+  },
+  copyBtnSuccess: {
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+  },
+  copyBtnText: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  copyBtnTextSuccess: {
+    color: '#10b981',
+  },
+  heroEduText: {
+    color: '#38bdf8',
+    fontSize: 12,
+    marginTop: 6,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   emailBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#131b2e',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    marginTop: 12,
     gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    marginTop: 10,
     borderWidth: 1,
-    borderColor: '#1e293b',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   emailText: {
-    color: '#cbd5e1',
-    fontSize: 13,
+    color: '#94a3b8',
+    fontSize: 12,
     fontWeight: '600',
   },
-  userIdText: {
+  statsGrid: {
+    flexDirection: 'row',
+    width: '100%',
+    marginTop: 20,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    justifyContent: 'space-around',
+  },
+  statBox: {
+    alignItems: 'center',
+  },
+  statLabel: {
     color: '#64748b',
     fontSize: 11,
-    marginTop: 4,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 4,
+  },
+  statValue: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '900',
   },
   card: {
-    backgroundColor: '#131b2e',
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#1e293b',
-    marginBottom: 16,
+    backgroundColor: '#0d1527',
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 20,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
   },
   sectionTitle: {
     color: '#38bdf8',
     fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  masterySub: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  readOnlyBadge: {
+    color: '#64748b',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  editingModeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+  },
+  editingModeBadgeText: {
+    color: '#38bdf8',
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
-    marginBottom: 14,
+  },
+  viewModeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  viewModeBadgeText: {
+    color: '#64748b',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  masteryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  roleEmoji: {
+    fontSize: 16,
+  },
+  roleName: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  roleWinText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  progressBarTrack: {
+    height: 6,
+    backgroundColor: '#1e293b',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  emptyMasteryBox: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  emptyMasteryTitle: {
+    color: '#94a3b8',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  emptyMasteryDesc: {
+    color: '#64748b',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 16,
   },
   colorsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    marginTop: 4,
   },
   colorDot: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
   },
   colorDotSelected: {
     borderWidth: 3,
@@ -342,59 +860,66 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   fieldLabel: {
     color: '#cbd5e1',
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.5,
     marginBottom: 6,
   },
   validationText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   inputWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#090d16',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 12,
+    backgroundColor: '#0a1020',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 14,
+  },
+  inputReadOnly: {
+    backgroundColor: '#070c17',
+    borderColor: 'rgba(255, 255, 255, 0.04)',
+    opacity: 0.85,
   },
   atSign: {
     color: '#6366f1',
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '900',
     marginRight: 4,
   },
   textInputWithPrefix: {
     flex: 1,
     color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
     paddingVertical: 12,
-  },
-  textInput: {
-    backgroundColor: '#090d16',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  bioInput: {
-    height: 70,
-    textAlignVertical: 'top',
   },
   fieldHint: {
     color: '#64748b',
     fontSize: 11,
-    marginTop: 4,
+    marginTop: 6,
+    lineHeight: 15,
+  },
+  textInput: {
+    backgroundColor: '#0a1020',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  bioInput: {
+    minHeight: 70,
+    textAlignVertical: 'top',
   },
   courseChipsRow: {
     flexDirection: 'row',
@@ -402,16 +927,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   courseChip: {
-    backgroundColor: '#090d16',
+    backgroundColor: '#0a1020',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#334155',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   courseChipActive: {
-    backgroundColor: '#6366f1',
-    borderColor: '#818cf8',
+    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+    borderColor: '#6366f1',
+  },
+  courseChipDisabled: {
+    opacity: 0.4,
   },
   courseChipText: {
     color: '#94a3b8',
@@ -420,45 +948,68 @@ const styles = StyleSheet.create({
   },
   courseChipTextActive: {
     color: '#ffffff',
+    fontWeight: '900',
   },
-  saveBtn: {
-    backgroundColor: '#6366f1',
-    borderRadius: 14,
-    paddingVertical: 16,
+  editBtnWrapper: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  actionBtnGrad: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    shadowColor: '#6366f1',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-    marginBottom: 12,
+    paddingVertical: 16,
+    borderRadius: 16,
   },
-  saveBtnText: {
+  actionBtnText: {
     color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 1,
   },
-  logoutBtn: {
+  actionBtnTextDisabled: {
+    color: '#64748b',
+  },
+  editActionsRow: {
     flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+  },
+  cancelBtn: {
+    backgroundColor: '#1e293b',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
-    gap: 6,
-    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    backgroundColor: 'rgba(239, 68, 68, 0.05)',
+    borderColor: '#334155',
   },
-  logoutBtnText: {
-    color: '#ef4444',
-    fontSize: 14,
-    fontWeight: '700',
+  cancelBtnText: {
+    color: '#94a3b8',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
-  btnDisabled: {
-    opacity: 0.6,
+  saveBtnWrapper: {
+    flex: 1,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  saveBtnDisabled: {
+    shadowOpacity: 0,
+    elevation: 0,
+    opacity: 0.65,
   },
 });

@@ -122,7 +122,17 @@ class RoomManager:
                 del room.sockets[player_id]
             if player_id in room.players:
                 room.players[player_id].is_connected = False
-        
+            # If leaving during an active game, eliminate player so game continues smoothly
+            if room.game and hasattr(room.game, 'alive') and player_id in room.game.alive:
+                room.game.alive[player_id] = False
+                pname = room.players[player_id].nickname if player_id in room.players else "Игрок"
+                room.game.living_messages.append({
+                    "sender_id": "system",
+                    "sender_name": "Система",
+                    "text": f"🚪 {pname} покинул игру.",
+                    "timestamp": time.time(),
+                })
+
         # If room becomes empty, clean up room
         if not room.players:
             if room_code in self.rooms:

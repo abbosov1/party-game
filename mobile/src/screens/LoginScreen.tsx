@@ -14,6 +14,7 @@ import { authService } from '../services/auth';
 import { UserProfile } from '../types';
 import { buildHttpUrl } from '../constants';
 import { googleAuthService } from '../services/googleAuth';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface LoginScreenProps {
   serverHost: string;
@@ -35,6 +36,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [googleClientId, setGoogleClientId] = useState('');
   const [testingConnection, setTestingConnection] = useState(false);
 
+  const { language, setLanguage, t } = useLanguage();
+
   useEffect(() => {
     googleAuthService.getStoredClientId().then((id) => setGoogleClientId(id));
   }, []);
@@ -48,12 +51,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         headers: { 'ngrok-skip-browser-warning': '1' },
       });
       if (res.ok) {
-        Alert.alert('✅ Связь есть!', `Успешное подключение к серверу: ${getBaseUrl()}`);
+        Alert.alert(
+          language === 'ru' ? '✅ Связь есть!' : '✅ Connected!',
+          language === 'ru' ? `Успешное подключение к серверу: ${getBaseUrl()}` : `Successfully connected to server: ${getBaseUrl()}`
+        );
       } else {
-        Alert.alert('⚠️ Ошибка сервера', `Сервер вернул статус HTTP ${res.status}`);
+        Alert.alert(
+          language === 'ru' ? '⚠️ Ошибка сервера' : '⚠️ Server Error',
+          language === 'ru' ? `Сервер вернул статус HTTP ${res.status}` : `Server returned HTTP status ${res.status}`
+        );
       }
     } catch (err: any) {
-      Alert.alert('❌ Ошибка связи', `Не удалось связаться с ${getBaseUrl()}.\n${err.message}`);
+      Alert.alert(
+        language === 'ru' ? '❌ Ошибка связи' : '❌ Connection Error',
+        language === 'ru' ? `Не удалось связаться с ${getBaseUrl()}.\n${err.message}` : `Could not reach ${getBaseUrl()}.\n${err.message}`
+      );
     } finally {
       setTestingConnection(false);
     }
@@ -87,15 +99,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } catch (err: any) {
       if (err.message && err.message.includes('CLIENT_ID_REQUIRED')) {
         Alert.alert(
-          'Требуется Google Client ID',
-          'Для открытия официального окна Google (accounts.google.com) укажите Google OAuth Client ID из Google Cloud Console (console.cloud.google.com) в настройках.',
+          language === 'ru' ? 'Требуется Google Client ID' : 'Google Client ID Required',
+          language === 'ru'
+            ? 'Для открытия официального окна Google (accounts.google.com) укажите Google OAuth Client ID из Google Cloud Console (console.cloud.google.com) в настройках.'
+            : 'To open the official Google OAuth window, please set the Google OAuth Client ID in settings.',
           [
-            { text: 'Открыть настройки', onPress: () => setShowSettings(true) },
-            { text: 'Отмена', style: 'cancel' },
+            { text: language === 'ru' ? 'Открыть настройки' : 'Open Settings', onPress: () => setShowSettings(true) },
+            { text: t('cancel'), style: 'cancel' },
           ]
         );
       } else {
-        Alert.alert('Ошибка входа через Google', err.message || 'Не удалось выполнить авторизацию');
+        Alert.alert(
+          language === 'ru' ? 'Ошибка входа через Google' : 'Google Sign-In Error',
+          err.message || (language === 'ru' ? 'Не удалось выполнить авторизацию' : 'Failed to authorize with Google')
+        );
       }
     } finally {
       setIsLoading(false);
@@ -107,57 +124,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Header */}
       <View style={styles.topRow}>
         <View style={styles.tag}>
-          <Text style={styles.tagText}>CAMPUS PARTY GAMES</Text>
+          <Text style={styles.tagText}>{t('login_tag')}</Text>
         </View>
-        <TouchableOpacity style={styles.settingsBtn} onPress={() => setShowSettings(!showSettings)}>
-          <Ionicons name="settings-sharp" size={20} color="#94a3b8" />
+        <TouchableOpacity
+          style={styles.langSwitchBtn}
+          onPress={() => setLanguage(language === 'ru' ? 'en' : 'ru')}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.langSwitchText}>
+            {language === 'ru' ? '🇷🇺 RU' : '🇺🇸 EN'}
+          </Text>
         </TouchableOpacity>
       </View>
-
-      {/* Settings Modal */}
-      {showSettings && (
-        <View style={styles.settingsBox}>
-          <Text style={styles.settingsLabel}>Адрес сервера (Server Host / IP):</Text>
-          <TextInput
-            style={styles.settingsInput}
-            value={serverHost}
-            onChangeText={setServerHost}
-            placeholder="192.168.x.x или localhost"
-            placeholderTextColor="#64748b"
-            autoCapitalize="none"
-          />
-          <TouchableOpacity
-            style={[styles.testBtn, testingConnection && { opacity: 0.6 }]}
-            onPress={handleTestConnection}
-            disabled={testingConnection}
-          >
-            <Text style={styles.testBtnText}>
-              {testingConnection ? 'Проверка...' : 'ПРОВЕРИТЬ СОЕДИНЕНИЕ'}
-            </Text>
-          </TouchableOpacity>
-          <Text style={styles.settingsHint}>
-            Подключение к: {getBaseUrl()}
-          </Text>
-
-          <Text style={[styles.settingsLabel, { marginTop: 16 }]}>
-            Google Client ID (Google Cloud Console):
-          </Text>
-          <TextInput
-            style={styles.settingsInput}
-            value={googleClientId}
-            onChangeText={(val) => {
-              setGoogleClientId(val);
-              googleAuthService.setStoredClientId(val);
-            }}
-            placeholder="xxxxxx.apps.googleusercontent.com"
-            placeholderTextColor="#64748b"
-            autoCapitalize="none"
-          />
-          <Text style={styles.settingsHint}>
-            Используется для открытия официального входа accounts.google.com
-          </Text>
-        </View>
-      )}
 
       {/* App Branding */}
       <View style={styles.brandContainer}>
@@ -166,15 +144,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </View>
         <Text style={styles.title}>PARTY GAME</Text>
         <Text style={styles.subtitle}>
-          Голосовые игры и Мафия для компании друзей
+          {t('login_desc')}
         </Text>
       </View>
 
       {/* Main Google Sign-In Card */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Вход в аккаунт</Text>
+        <Text style={styles.cardTitle}>{t('login_welcome')}</Text>
         <Text style={styles.cardSubtitle}>
-          Войдите через Google, чтобы привязать свой игровой профиль, синхронизировать список друзей и получать приглашения в комнаты.
+          {t('login_card_sub')}
         </Text>
 
         <TouchableOpacity
@@ -187,15 +165,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <AntDesign name="google" size={20} color="#ea4335" />
           </View>
           <View style={{ alignItems: 'flex-start' }}>
-            <Text style={styles.googleBtnText}>Войти через Google</Text>
-            <Text style={styles.googleBtnSubText}>Google orqali kirish</Text>
+            <Text style={styles.googleBtnText}>{t('login_google_btn')}</Text>
           </View>
         </TouchableOpacity>
 
         <View style={styles.infoBox}>
           <Ionicons name="shield-checkmark-outline" size={18} color="#38bdf8" />
           <Text style={styles.infoBoxText}>
-            Вход открывает официальный защищенный интерфейс accounts.google.com в системном браузере.
+            {t('login_privacy_hint')}
           </Text>
         </View>
       </View>
@@ -203,7 +180,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {isLoading && (
         <View style={styles.loadingOverlay}>
           <ActivityIndicator size="large" color="#6366f1" />
-          <Text style={styles.loadingText}>Открытие Google Auth...</Text>
+          <Text style={styles.loadingText}>{t('loading')}</Text>
         </View>
       )}
     </ScrollView>
@@ -245,6 +222,19 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  langSwitchBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: '#0d1527',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.4)',
+  },
+  langSwitchText: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    fontWeight: '800',
   },
   settingsBox: {
     backgroundColor: '#0d1527',

@@ -13,6 +13,7 @@ import { voiceService } from './src/services/voice';
 import { authService } from './src/services/auth';
 import { presenceService } from './src/services/presence';
 import { LobbyState, MafiaGameState, UserProfile } from './src/types';
+import { LanguageProvider } from './src/i18n/LanguageContext';
 
 export default function App() {
   const [screen, setScreen] = useState<'home' | 'lobby' | 'game'>('home');
@@ -197,99 +198,102 @@ export default function App() {
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <LanguageProvider>
+      <View style={styles.container}>
+        <StatusBar style="light" />
 
-      {/* Auth Screen */}
-      {!currentUser && (
-        <LoginScreen
-          serverHost={serverHost}
-          setServerHost={setServerHost}
-          serverPort={serverPort}
-          setServerPort={setServerPort}
-          onLoginSuccess={setCurrentUser}
-        />
-      )}
+        {/* Auth Screen */}
+        {!currentUser && (
+          <LoginScreen
+            serverHost={serverHost}
+            setServerHost={setServerHost}
+            serverPort={serverPort}
+            setServerPort={setServerPort}
+            onLoginSuccess={setCurrentUser}
+          />
+        )}
 
-      {/* Main Screens */}
-      {currentUser && screen === 'home' && (
-        <HomeScreen
-          user={currentUser}
-          onProfileUpdated={setCurrentUser}
-          onLogout={handleLogout}
-          serverHost={serverHost}
-          setServerHost={setServerHost}
-          serverPort={serverPort}
-          setServerPort={setServerPort}
-          onRoomJoined={handleRoomJoined}
-        />
-      )}
+        {/* Main Screens */}
+        {currentUser && screen === 'home' && (
+          <HomeScreen
+            user={currentUser}
+            onProfileUpdated={setCurrentUser}
+            onLogout={handleLogout}
+            serverHost={serverHost}
+            setServerHost={setServerHost}
+            serverPort={serverPort}
+            setServerPort={setServerPort}
+            onRoomJoined={handleRoomJoined}
+          />
+        )}
 
-      {currentUser && screen === 'lobby' && (
-        <LobbyScreen
-          lobbyState={lobbyState}
-          myPlayerId={playerId}
-          currentUser={currentUser}
-          serverHost={serverHost}
-          serverPort={serverPort}
-          onLeaveRoom={handleLeaveRoom}
-        />
-      )}
+        {currentUser && screen === 'lobby' && (
+          <LobbyScreen
+            lobbyState={lobbyState}
+            myPlayerId={playerId}
+            currentUser={currentUser}
+            serverHost={serverHost}
+            serverPort={serverPort}
+            onLeaveRoom={handleLeaveRoom}
+          />
+        )}
 
-      {currentUser && screen === 'game' && gameState && (
-        <MafiaGameScreen
-          gameState={gameState}
-          myPlayerId={playerId}
-          isHost={isHost}
-          roomCode={roomCode}
-          serverHost={serverHost}
-          serverPort={serverPort}
-        />
-      )}
+        {currentUser && screen === 'game' && gameState && (
+          <MafiaGameScreen
+            gameState={gameState}
+            myPlayerId={playerId}
+            isHost={isHost}
+            roomCode={roomCode}
+            serverHost={serverHost}
+            serverPort={serverPort}
+            onLeaveGame={handleLeaveRoom}
+          />
+        )}
 
-      {/* Real-time Room Invite Notification Modal */}
-      {currentUser && (
-        <RoomInviteNotificationBanner
-          currentUser={currentUser}
-          serverHost={serverHost}
-          serverPort={serverPort}
-          onJoinRoom={handleJoinRoomFromInvite}
-        />
-      )}
+        {/* Real-time Room Invite Notification Modal */}
+        {currentUser && (
+          <RoomInviteNotificationBanner
+            currentUser={currentUser}
+            serverHost={serverHost}
+            serverPort={serverPort}
+            onJoinRoom={handleJoinRoomFromInvite}
+          />
+        )}
 
-      {/* VoIP Live Audio Chat */}
-      {Boolean(roomCode && playerId) && (
-        <InAppVoIPBridge
-          roomCode={roomCode}
-          playerId={playerId}
-          nickname={
-            (screen === 'lobby'
-              ? lobbyState?.players?.find((p) => p.id === playerId)?.nickname
-              : gameState?.players?.find((p) => p.id === playerId)?.nickname) ||
-            currentUser?.username ||
-            'Player'
-          }
-          peerIds={
-            (screen === 'lobby'
-              ? lobbyState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)
-              : gameState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)) || []
-          }
-          serverHost={serverHost}
-          serverPort={serverPort}
-        />
-      )}
-    </View>
+        {/* VoIP Live Audio Chat */}
+        {Boolean(roomCode && playerId) && (
+          <InAppVoIPBridge
+            roomCode={roomCode}
+            playerId={playerId}
+            nickname={
+              (screen === 'lobby'
+                ? lobbyState?.players?.find((p) => p.id === playerId)?.nickname
+                : gameState?.players?.find((p) => p.id === playerId)?.nickname) ||
+              currentUser?.username ||
+              'Player'
+            }
+            peerIds={
+              (screen === 'lobby'
+                ? lobbyState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)
+                : gameState?.players?.filter((p) => p.id !== playerId).map((p) => p.id)) || []
+            }
+            serverHost={serverHost}
+            serverPort={serverPort}
+          />
+        )}
+      </View>
+    </LanguageProvider>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#090d16',
+    backgroundColor: '#060b14',
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#090d16',
+    backgroundColor: '#060b14',
     alignItems: 'center',
     justifyContent: 'center',
   },

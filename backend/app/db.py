@@ -82,6 +82,18 @@ def init_db():
     );
     """)
 
+    # Ensure stats columns exist on users
+    for col, col_def in [
+        ("games_played", "INTEGER DEFAULT 0"),
+        ("games_won", "INTEGER DEFAULT 0"),
+        ("rating", "INTEGER DEFAULT 1000"),
+        ("role_stats", "TEXT DEFAULT '{}'"),
+    ]:
+        try:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {col} {col_def};")
+        except sqlite3.OperationalError:
+            pass
+
     conn.commit()
     conn.close()
 
@@ -90,6 +102,110 @@ try:
     init_db()
 except Exception as _e:
     print(f"init_db notice: {_e}")
+
+def format_user_dict(row_dict: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not row_dict:
+        return None
+    games_played = int(row_dict.get("games_played") or 0)
+    games_won = int(row_dict.get("games_won") or 0)
+    rating = int(row_dict.get("rating") or 1000)
+    level = max(1, (games_played // 3) + 1)
+
+    import json
+    try:
+        raw_rstats = json.loads(row_dict.get("role_stats") or "{}")
+    except Exception:
+        raw_rstats = {}
+
+    fav_roles = []
+    ROLE_META = {
+        "don": ("👑", "Дон Мафии", "#ef4444"),
+        "mafia": ("🕵️", "Мафия", "#ef4444"),
+        "lawyer": ("⚖️", "Адвокат", "#ef4444"),
+        "don_wife": ("💋", "Жена Дона", "#ef4444"),
+        "sheriff": ("⭐", "Шериф (Комиссар)", "#38bdf8"),
+        "sergeant": ("🎖️", "Сержант", "#38bdf8"),
+        "doctor": ("🩺", "Доктор", "#38bdf8"),
+        "bodyguard": ("🛡️", "Телохранитель", "#38bdf8"),
+        "president": ("🏛️", "Президент", "#38bdf8"),
+        "spy": ("👁️", "Шпион", "#38bdf8"),
+        "civilian": ("👥", "Мирный житель", "#38bdf8"),
+        "student": ("🎓", "Студент", "#38bdf8"),
+        "intern": ("🩹", "Интерн", "#38bdf8"),
+        "maniac": ("🔪", "Маньяк", "#f59e0b"),
+        "terrorist": ("💣", "Террорист", "#f59e0b"),
+        "suicide": ("🎭", "Самоубийца", "#f59e0b"),
+        "jester": ("🃏", "Шут", "#f59e0b"),
+        "kamikaze": ("💥", "Камикадзе", "#f59e0b"),
+        "mistress": ("💋", "Любовница", "#c084fc"),
+        "hobo": ("👁️", "Бомж", "#c084fc"),
+        "bartender": ("🍸", "Бармен", "#c084fc"),
+        "paparazzi": ("📸", "Папарацци", "#c084fc"),
+        "journalist": ("📰", "Журналист", "#c084fc"),
+        "professor": ("🎓", "Профессор", "#c084fc"),
+    }
+    for r_key, r_val in raw_rstats.items():
+        if isinstance(r_val, dict):
+            played_r = r_val.get("played", 0)
+            if played_r > 0:
+                won_r = r_val.get("won", 0)
+                emoji, name, color = ROLE_META.get(str(r_key).lower(), ("🎭", str(r_key).capitalize(), "#94a3b8"))
+                win_rate = round((won_r / played_r) * 100) if played_r > 0 else 0
+                fav_roles.append({
+                    "role": str(r_key),
+                    "role_name": name,
+                    "emoji": emoji,
+                    "played": played_r,
+                    "wins": won_r,
+                    "win_rate": win_rate,
+                    "color": color,
+                })
+    fav_roles.sort(key=lambda x: (x["wins"], x["played"]), reverse=True)
+
+    result = dict(row_dict)
+    result["games_played"] = games_played
+    result["games_won"] = games_won
+    result["rating"] = rating
+    result["level"] = level
+    result["favorite_roles"] = fav_roles[:4]
+    return result
+
+def record_match_result(user_id: str, won: bool, role: Optional[str] = None):
+    if not user_id:
+        return
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT games_played, games_won, rating, role_stats FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return
+
+    played = int(row["games_played"] or 0) + 1
+    won_count = int(row["games_won"] or 0) + (1 if won else 0)
+    current_rating = int(row["rating"] or 1000)
+    new_rating = max(500, current_rating + (25 if won else -15))
+
+    import json
+    try:
+        rstats = json.loads(row["role_stats"] or "{}")
+    except Exception:
+        rstats = {}
+
+    if role:
+        r_clean = str(role).lower()
+        r_entry = rstats.setdefault(r_clean, {"played": 0, "won": 0})
+        r_entry["played"] = r_entry.get("played", 0) + 1
+        if won:
+            r_entry["won"] = r_entry.get("won", 0) + 1
+
+    cursor.execute("""
+    UPDATE users
+    SET games_played = ?, games_won = ?, rating = ?, role_stats = ?, updated_at = ?
+    WHERE id = ?
+    """, (played, won_count, new_rating, json.dumps(rstats), time.time(), user_id))
+    conn.commit()
+    conn.close()
 
 def validate_username(username: str) -> Tuple[bool, str]:
     if not username:
@@ -129,7 +245,7 @@ def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
     cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return format_user_dict(dict(row)) if row else None
 
 def get_user_by_google_id(google_id: str) -> Optional[Dict[str, Any]]:
     if not google_id:
@@ -139,7 +255,7 @@ def get_user_by_google_id(google_id: str) -> Optional[Dict[str, Any]]:
     cursor.execute("SELECT * FROM users WHERE google_id = ?", (google_id,))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return format_user_dict(dict(row)) if row else None
 
 def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     if not email:
@@ -149,7 +265,7 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (email.strip(),))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return format_user_dict(dict(row)) if row else None
 
 def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
     if not username:
@@ -159,7 +275,7 @@ def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
     cursor.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (username.strip(),))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return format_user_dict(dict(row)) if row else None
 
 def get_or_create_google_user(
     google_id: str,
