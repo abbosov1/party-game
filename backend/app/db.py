@@ -38,12 +38,16 @@ class PostgresCursorWrapper:
 
     def execute(self, query, params=None):
         pg_query = query.replace("?", "%s")
+        if "INSERT OR IGNORE INTO" in pg_query:
+            pg_query = pg_query.replace("INSERT OR IGNORE INTO", "INSERT INTO") + " ON CONFLICT DO NOTHING"
         if params is not None:
             return self.cursor.execute(pg_query, params)
         return self.cursor.execute(pg_query)
 
     def executemany(self, query, seq_of_params):
         pg_query = query.replace("?", "%s")
+        if "INSERT OR IGNORE INTO" in pg_query:
+            pg_query = pg_query.replace("INSERT OR IGNORE INTO", "INSERT INTO") + " ON CONFLICT DO NOTHING"
         return self.cursor.executemany(pg_query, seq_of_params)
 
     def fetchone(self):
@@ -831,8 +835,8 @@ def add_friend_by_username(user_id: str, friend_username: str) -> Tuple[bool, st
     cursor = conn.cursor()
     now = time.time()
     # Bilateral friendship
-    cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (user_id, friend_id, now))
-    cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (friend_id, user_id, now))
+    cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (user_id, friend_id, now))
+    cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (friend_id, user_id, now))
     conn.commit()
     conn.close()
 
@@ -943,8 +947,8 @@ def send_friend_request(sender_id: str, recipient_id: str) -> Tuple[bool, str, O
     now = time.time()
     if cross:
         cursor.execute("UPDATE friend_requests SET status = 'accepted', updated_at = ? WHERE id = ?", (now, cross["id"]))
-        cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (sender_id, recipient_id, now))
-        cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (recipient_id, sender_id, now))
+        cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (sender_id, recipient_id, now))
+        cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (recipient_id, sender_id, now))
         conn.commit()
         conn.close()
         sender_user = get_user_by_id(sender_id)
@@ -994,8 +998,8 @@ def respond_to_friend_request(request_id: int, recipient_id: str, action: str) -
 
     if action == "accept":
         cursor.execute("UPDATE friend_requests SET status = 'accepted', updated_at = ? WHERE id = ?", (now, request_id))
-        cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (sender_id, recipient_id, now))
-        cursor.execute("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)", (recipient_id, sender_id, now))
+        cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (sender_id, recipient_id, now))
+        cursor.execute("INSERT INTO friends (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?) ON CONFLICT DO NOTHING", (recipient_id, sender_id, now))
         conn.commit()
         conn.close()
         recipient_user = get_user_by_id(recipient_id)

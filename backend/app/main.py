@@ -1,6 +1,8 @@
 import os
 import asyncio
 import uuid
+import json
+import httpx
 from typing import Optional, List, Dict, Any, Union
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
@@ -120,6 +122,18 @@ async def google_login(req: GoogleLoginRequest):
         suggested = req.suggested_username
 
         if raw_token:
+            # If token is already a valid app JWT token (e.g. from callback code exchange), return user directly
+            local_user_id = decode_access_token(raw_token)
+            if local_user_id:
+                existing_user = get_user_by_id(local_user_id)
+                if existing_user:
+                    return {
+                        "status": "ok",
+                        "token": raw_token,
+                        "access_token": raw_token,
+                        "user": existing_user
+                    }
+
             verified = await verify_google_token(raw_token)
             if verified:
                 google_id = verified.get("google_id") or verified.get("sub") or google_id
@@ -153,15 +167,60 @@ async def google_login(req: GoogleLoginRequest):
         raise HTTPException(status_code=400, detail=f"Authentication error: {str(e)}")
 
 @app.get("/api/auth/google/callback", response_class=HTMLResponse)
-def google_oauth_callback():
-    html_content = """<!DOCTYPE html>
+async def google_oauth_callback(
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None)
+):
+    server_token = ""
+    user_payload_str = "{}"
+    if code:
+        try:
+            client_id = os.environ.get("GOOGLE_WEB_CLIENT_ID") or os.environ.get("EXPO_PUBLIC_GOOGLE_CLIENT_ID") or "1048666939206-189ioqrice49jv9cbqfukb6fvc4fboc7.apps.googleusercontent.com"
+            client_secret = os.environ.get("GOOGLE_CLIENT_SECRET") or os.environ.get("EXPO_PUBLIC_GOOGLE_CLIENT_SECRET") or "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"
+            redirect_uri = os.environ.get("EXPO_PUBLIC_GOOGLE_CALLBACK_URL") or "https://promoderation-renato-doctorally.ngrok-free.dev/api/auth/google/callback"
+
+            async with httpx.AsyncClient(timeout=10.0) as http_client:
+                token_resp = await http_client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "code": code,
+                        "client_id": client_id,
+                        "client_secret": client_secret,
+                        "redirect_uri": redirect_uri,
+                        "grant_type": "authorization_code"
+                    }
+                )
+                if token_resp.status_code == 200:
+                    t_data = token_resp.json()
+                    raw_id_token = t_data.get("id_token")
+                    raw_access_token = t_data.get("access_token")
+                    verified = await verify_google_token(raw_id_token or raw_access_token)
+                    if verified:
+                        google_id = verified.get("google_id") or verified.get("sub")
+                        email = verified.get("email") or ""
+                        name = verified.get("name") or "Player"
+                        user = get_or_create_google_user(
+                            google_id=google_id,
+                            email=email,
+                            suggested_username=name,
+                            avatar_color="#6366f1"
+                        )
+                        server_token = create_access_token(user_id=user["id"], email=user.get("email", ""))
+                        user_payload_str = json.dumps(user)
+        except Exception as e:
+            print(f"[OAuth Callback Error] Code exchange failed: {e}")
+
+    safe_state = (state or "").replace('"', '\\"')
+
+    html_content = f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Party Game - Успешный вход</title>
   <style>
-    body {
+    body {{
       background-color: #060b14;
       color: #ffffff;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -174,8 +233,8 @@ def google_oauth_callback():
       padding: 20px;
       box-sizing: border-box;
       text-align: center;
-    }
-    .card {
+    }}
+    .card {{
       background: #0d1527;
       border: 1.5px solid rgba(56, 189, 248, 0.3);
       border-radius: 24px;
@@ -183,24 +242,24 @@ def google_oauth_callback():
       max-width: 380px;
       width: 100%;
       box-shadow: 0 10px 30px rgba(0,0,0,0.6);
-    }
-    .icon {
+    }}
+    .icon {{
       font-size: 52px;
       margin-bottom: 16px;
-    }
-    h2 {
+    }}
+    h2 {{
       margin: 0 0 10px;
       font-size: 24px;
       font-weight: 800;
       color: #38bdf8;
-    }
-    p {
+    }}
+    p {{
       color: #94a3b8;
       font-size: 14px;
       line-height: 20px;
       margin-bottom: 24px;
-    }
-    .btn {
+    }}
+    .btn {{
       display: block;
       background: #38bdf8;
       color: #041e49;
@@ -210,33 +269,78 @@ def google_oauth_callback():
       border-radius: 14px;
       text-decoration: none;
       letter-spacing: 0.3px;
-    }
+      margin-bottom: 12px;
+    }}
+    .btn-secondary {{
+      background: rgba(56, 189, 248, 0.15);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }}
   </style>
 </head>
 <body>
   <div class="card">
     <div class="icon">🎮</div>
     <h2>Вход выполнен!</h2>
-    <p>Возвращаемся в приложение Party Game...</p>
+    <p id="statusMsg">Возвращаемся в приложение Party Game...</p>
     <a id="openAppBtn" class="btn" href="#">Открыть Party Game</a>
+    <a id="openExpoBtn" class="btn btn-secondary" style="display:none;" href="#">Открыть в Expo Go</a>
   </div>
 
   <script>
     var hash = window.location.hash || "";
     var search = window.location.search || "";
-    var paramsStr = hash.replace(/^#/, "") || search.replace(/^\\?/, "");
+    var rawParams = (search.replace(/^\\?/, "") + "&" + hash.replace(/^#/, "")).replace(/^&+/, "");
+    var urlParams = new URLSearchParams(rawParams);
 
-    var deepLink = "partygame://auth?" + paramsStr;
-    document.getElementById("openAppBtn").href = deepLink;
+    // Initial state from URL or server injected
+    var state = urlParams.get("state") || "{safe_state}";
+    var serverToken = "{server_token}";
 
-    // Immediately trigger deep link back to app
-    setTimeout(function() {
-      window.location.href = deepLink;
-    }, 200);
+    var finalParams = new URLSearchParams(rawParams);
+    if (serverToken) {{
+      finalParams.set("access_token", serverToken);
+      finalParams.set("token", serverToken);
+    }}
+    var paramsStr = finalParams.toString();
+
+    // Determine target deep link
+    var targetUrl = "";
+    if (state && (state.indexOf("://") > 0 || state.indexOf("http") === 0)) {{
+      var sep = state.indexOf("?") >= 0 ? "&" : "?";
+      targetUrl = state + sep + paramsStr;
+    }} else {{
+      targetUrl = "partygame://auth?" + paramsStr;
+    }}
+
+    var openAppBtn = document.getElementById("openAppBtn");
+    var openExpoBtn = document.getElementById("openExpoBtn");
+
+    openAppBtn.href = targetUrl;
+
+    if (state && state.indexOf("exp://") === 0) {{
+      openExpoBtn.style.display = "block";
+      openExpoBtn.href = targetUrl;
+    }}
+
+    // Try automatic redirect
+    setTimeout(function() {{
+      try {{
+        window.location.replace(targetUrl);
+      }} catch(e) {{
+        window.location.href = targetUrl;
+      }}
+    }}, 200);
+
+    openAppBtn.onclick = function() {{
+      window.location.href = targetUrl;
+    }};
   </script>
 </body>
 </html>"""
-    return HTMLResponse(content=html_content)
+    response = HTMLResponse(content=html_content)
+    response.headers["ngrok-skip-browser-warning"] = "1"
+    return response
 
 
 @app.get("/api/users/{user_id}/history")

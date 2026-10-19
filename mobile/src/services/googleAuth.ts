@@ -1,4 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform, NativeModules, TurboModuleRegistry } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
@@ -166,15 +167,18 @@ export const googleAuthService = {
       ? (typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'http://localhost:8081')
       : TUNNEL_CALLBACK_URL;
 
-    const returnUrl = isWeb ? redirectUri : 'partygame://';
+    // Use Linking.createURL to generate the active app return URL (exp://... in Expo Go, partygame:// in standalone)
+    const appReturnUrl = Linking.createURL('auth');
+    const returnUrl = isWeb ? redirectUri : appReturnUrl;
     const nonce = Math.random().toString(36).substring(2) + Date.now().toString(36);
 
     const authUrl =
       `https://accounts.google.com/o/oauth2/v2/auth?` +
       `client_id=${encodeURIComponent(clientId)}&` +
       `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-      `response_type=token%20id_token&` +
+      `response_type=code%20token%20id_token&` +
       `scope=${encodeURIComponent('openid profile email')}&` +
+      `state=${encodeURIComponent(appReturnUrl)}&` +
       `prompt=select_account&` +
       `nonce=${nonce}`;
 
@@ -199,7 +203,7 @@ export const googleAuthService = {
 
     const accessToken = params.get('access_token');
     const idToken = params.get('id_token');
-    const token = idToken || accessToken;
+    const token = params.get('token') || idToken || accessToken;
 
     if (!token) {
       const errorMsg = params.get('error') || params.get('error_description');
