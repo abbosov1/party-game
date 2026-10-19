@@ -248,42 +248,65 @@ class CampusMafiaGame(BaseGame):
         assigned_roles: List[MafiaRole] = []
         
         if total <= 4:
-            # 3-4 players: Don, Sheriff, Doctor, (Civilian)
+            # 3-4 players: 1 Mafia (Don), Sheriff, Doctor, (Civilian)
             base = [MafiaRole.DON, MafiaRole.SHERIFF, MafiaRole.DOCTOR]
             if total == 4:
                 base.append(random.choice([MafiaRole.CIVILIAN, MafiaRole.MISTRESS, MafiaRole.LUCKY]))
             assigned_roles = base
         elif total <= 6:
-            # 5-6 players: Don, (Mafia if 6), Sheriff, Doctor, Mistress, Neutral (Maniac/Suicide/Bartender)
-            assigned_roles = [
-                MafiaRole.DON,
-                MafiaRole.SHERIFF,
-                MafiaRole.DOCTOR,
-                MafiaRole.MISTRESS,
-                random.choice([MafiaRole.SUICIDE, MafiaRole.MANIAC, MafiaRole.BARTENDER, MafiaRole.LUCKY]),
-            ]
-            if total == 6:
-                assigned_roles.append(MafiaRole.MAFIA)
+            # 5-6 players: 1-2 Mafia (Don, +Mafia if 6), Sheriff, Doctor, Mistress/Civilian, Neutral
+            if total == 5:
+                # 5 players: 1 Mafia (Don), 1 Sheriff, 1 Doctor, 1 Mistress/Civilian, 1 Neutral
+                assigned_roles = [
+                    MafiaRole.DON,
+                    MafiaRole.SHERIFF,
+                    MafiaRole.DOCTOR,
+                    random.choice([MafiaRole.MISTRESS, MafiaRole.CIVILIAN, MafiaRole.LUCKY]),
+                    random.choice([MafiaRole.SUICIDE, MafiaRole.BARTENDER, MafiaRole.MANIAC, MafiaRole.CIVILIAN]),
+                ]
+            else:
+                # 6 players: 2 Mafia (Don + Mafia), 1 Sheriff, 1 Doctor, 1 Mistress, 1 Civilian/Neutral
+                assigned_roles = [
+                    MafiaRole.DON,
+                    MafiaRole.MAFIA,
+                    MafiaRole.SHERIFF,
+                    MafiaRole.DOCTOR,
+                    MafiaRole.MISTRESS,
+                    random.choice([MafiaRole.CIVILIAN, MafiaRole.LUCKY, MafiaRole.SUICIDE]),
+                ]
         elif total <= 8:
-            # 7-8 players: Don, Mafia, Lawyer/Don Wife, Sheriff, Sergeant, Doctor, Mistress/Hobo/Bodyguard, Suicide/Maniac
-            assigned_roles = [
-                MafiaRole.DON,
-                MafiaRole.MAFIA,
-                random.choice([MafiaRole.LAWYER, MafiaRole.DON_WIFE]),
-                MafiaRole.SHERIFF,
-                MafiaRole.SERGEANT,
-                MafiaRole.DOCTOR,
-                random.choice([MafiaRole.MISTRESS, MafiaRole.BODYGUARD, MafiaRole.HOBO]),
-            ]
-            if total == 8:
-                assigned_roles.append(random.choice([MafiaRole.SUICIDE, MafiaRole.MANIAC, MafiaRole.BARTENDER, MafiaRole.KAMIKAZE]))
+            # 7-8 players: STRICTLY 2 Mafia (Don + Mafia/Lawyer/Don Wife), 5-6 Peaceful/Neutrals
+            # IMPORTANT: 3 Mafia in a 7-player game breaks the game on Night 1 (3 vs 3 -> instant win).
+            mafia_support = random.choice([MafiaRole.MAFIA, MafiaRole.LAWYER, MafiaRole.DON_WIFE])
+            if total == 7:
+                # 7 players: 2 Mafia, 1 Sheriff, 1 Sergeant, 1 Doctor, 1 Mistress/Bodyguard, 1 Civilian/Hobo
+                assigned_roles = [
+                    MafiaRole.DON,
+                    mafia_support,
+                    MafiaRole.SHERIFF,
+                    MafiaRole.SERGEANT,
+                    MafiaRole.DOCTOR,
+                    random.choice([MafiaRole.MISTRESS, MafiaRole.BODYGUARD]),
+                    random.choice([MafiaRole.CIVILIAN, MafiaRole.HOBO, MafiaRole.LUCKY]),
+                ]
+            else:
+                # 8 players: 2 Mafia, 1 Sheriff, 1 Sergeant, 1 Doctor, 1 Bodyguard, 1 Mistress/Hobo, 1 Neutral (Maniac/Suicide)
+                assigned_roles = [
+                    MafiaRole.DON,
+                    mafia_support,
+                    MafiaRole.SHERIFF,
+                    MafiaRole.SERGEANT,
+                    MafiaRole.DOCTOR,
+                    MafiaRole.BODYGUARD,
+                    random.choice([MafiaRole.MISTRESS, MafiaRole.HOBO, MafiaRole.CIVILIAN]),
+                    random.choice([MafiaRole.SUICIDE, MafiaRole.MANIAC, MafiaRole.BARTENDER, MafiaRole.KAMIKAZE]),
+                ]
         elif total <= 11:
-            # 9-11 players: Don, 2 Mafia, Lawyer, Sheriff, Sergeant, Doctor, Bodyguard, Hobo/Paparazzi, Maniac/Terrorist/Suicide, President/Lucky
+            # 9-11 players: 3 Mafia (Don, Mafia, Lawyer/Don Wife), Sheriff, Sergeant, Doctor, Bodyguard, Hobo/Paparazzi, Neutrals, Civilians
             assigned_roles = [
                 MafiaRole.DON,
                 MafiaRole.MAFIA,
-                MafiaRole.MAFIA,
-                MafiaRole.LAWYER,
+                random.choice([MafiaRole.LAWYER, MafiaRole.DON_WIFE, MafiaRole.MAFIA]),
                 MafiaRole.SHERIFF,
                 MafiaRole.SERGEANT,
                 MafiaRole.DOCTOR,
