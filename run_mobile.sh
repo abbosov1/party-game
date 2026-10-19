@@ -10,6 +10,15 @@ fi
 # Suppress Linux Electron SUID sandbox issue for DevTools
 export ELECTRON_DISABLE_SANDBOX=1
 
+# Ensure modern ngrok v3 binary is used instead of deprecated ngrok v2
+NGROK_BIN="$DIR/mobile/node_modules/@expo/ngrok-bin-linux-x64/ngrok"
+if [ -x "/usr/local/bin/ngrok" ] && [ -d "$(dirname "$NGROK_BIN")" ]; then
+  if [ ! -L "$NGROK_BIN" ] || [ "$(readlink "$NGROK_BIN")" != "/usr/local/bin/ngrok" ]; then
+    rm -f "$NGROK_BIN"
+    ln -sf /usr/local/bin/ngrok "$NGROK_BIN"
+  fi
+fi
+
 # Default to --tunnel for seamless connection from physical phones (bypasses Wi-Fi / Proxy issues)
 EXPO_MODE="${*:-"--tunnel"}"
 
