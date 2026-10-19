@@ -200,7 +200,6 @@ export interface MafiaGameState {
     target_name?: string;
     result?: string;
   } | null;
-  don_results?: Record<string, 'SHERIFF' | 'NOT_SHERIFF'>;
   don_player_id?: string | null;
   is_don_alive?: boolean;
   don_victim_target?: string | null;

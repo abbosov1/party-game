@@ -130,8 +130,6 @@ class CampusMafiaGame(BaseGame):
         # --- Night Actions & Roles State ---
         # 1. Mafia & Don
         self.mafia_votes: Dict[str, str] = {}  # mafia_id -> target_id
-        self.don_target: Optional[str] = None
-        self.don_results: Dict[str, Dict[str, str]] = {}     # don_id -> {target_id: "SHERIFF"|"NOT_SHERIFF"}
         
         # 2. Doctor & Intern
         self.doctor_target: Optional[str] = None
@@ -508,7 +506,6 @@ class CampusMafiaGame(BaseGame):
         self.mafia_votes.clear()
         self.doctor_target = None
         self.sheriff_action = None
-        self.don_target = None
         self.mistress_target = None
         self.hobo_target = None
         self.bodyguard_target = None
@@ -613,13 +610,6 @@ class CampusMafiaGame(BaseGame):
                     if sergeant_actor:
                         self.sheriff_results.setdefault(sergeant_actor, {})[sh_target] = alignment
 
-        # B. Don search for Sheriff
-        don_actor = next((pid for pid, r in self.roles.items() if r == MafiaRole.DON and self.alive.get(pid)), None)
-        if don_actor and self.don_target and don_actor not in blocked_players:
-            record_visit(don_actor, self.don_target)
-            target_role = self.roles.get(self.don_target)
-            is_sheriff = "SHERIFF" if target_role == MafiaRole.SHERIFF else "NOT_SHERIFF"
-            self.don_results.setdefault(don_actor, {})[self.don_target] = is_sheriff
 
         # C. Don's Wife role check
         don_wife_actor = next((pid for pid, r in self.roles.items() if r == MafiaRole.DON_WIFE and self.alive.get(pid)), None)
@@ -1182,8 +1172,6 @@ class CampusMafiaGame(BaseGame):
             # A. MAFIA / DON
             if role in (MafiaRole.MAFIA, MafiaRole.DON):
                 self.mafia_votes[player_id] = target_id
-                if role == MafiaRole.DON:
-                    self.don_target = target_id
                 return {"status": "ok", "action": "mafia_voted", "target_id": target_id}
 
             # B. LAWYER (Адвокат)
@@ -1528,8 +1516,6 @@ class CampusMafiaGame(BaseGame):
             if self.phase == MafiaPhase.NIGHT:
                 state["mafia_votes"] = self.mafia_votes
 
-        if my_role == MafiaRole.DON:
-            state["don_results"] = self.don_results.get(player_id, {})
 
         if my_role in (MafiaRole.SHERIFF, MafiaRole.SERGEANT):
             state["sheriff_results"] = self.sheriff_results.get(player_id, {})
